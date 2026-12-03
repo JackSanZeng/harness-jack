@@ -10,14 +10,6 @@
 
 A curated repository for documenting, organizing, and distilling **Harness** architectures, core components, and engineering practices encountered and applied in real-world workflows.
 
-### About Me
-
-Hi, I'm **Jack** — a **Technical Architect** passionate about building resilient, scalable systems and high-leverage engineering tooling.
-
-- **Focus Areas**: System Architecture, Engineering Productivity, Harness Design, and Developer Tooling
-- **Philosophy**: Great architecture bridges clarity and pragmatism — turning complex workflows into repeatable, maintainable, and observable systems.
-- **Why This Repo**: To capture the Harness patterns, architectural trade-offs, and hands-on implementations I've explored and battle-tested over time.
-
 ### Repository Overview
 
 - **Architecture Notes**: Documenting Harness architectural patterns, design philosophies, and evolution across different scenarios.
@@ -39,14 +31,6 @@ harness-jack/
 ## Jack 的 Harness 工具箱
 
 用于记录、整理和沉淀日常接触与使用过的 **Harness** 架构设计、核心组件、工程实践及相关代码实现。
-
-### 关于作者
-
-你好，我是 **Jack**，一名**技术架构师**，专注于高可用系统架构设计与高效工程体系建设。
-
-- **关注领域**：系统架构设计、工程效能提升、Harness 架构实践与研发工具链
-- **技术理念**：优秀的架构应当兼顾清晰度与实用性——将复杂的工作流沉淀为可复用、可维护、可观测的工程系统。
-- **建库初衷**：持续记录自己在实践过程中接触、验证和打磨过的 Harness 架构方案与技术细节。
 
 ### 仓库定位
 
