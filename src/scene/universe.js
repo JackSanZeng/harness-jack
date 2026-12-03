@@ -1,0 +1,642 @@
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { CSS2DObject, CSS2DRenderer } from 'three/addons/renderers/CSS2DRenderer.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { buildParadigmModel } from './models.js';
+import { addPacket, darkMetal, makeAnnotation, makeCore, makePedestal, makeRing, makeTrack } from './primitives.js';
+
+const OVERVIEW_POSITION = new THREE.Vector3(0, 13.2, 19.2);
+const OVERVIEW_TARGET = new THREE.Vector3(0, 0.2, 0);
+
+function createStars() {
+  const count = 1100;
+  const positions = new Float32Array(count * 3);
+  const colors = new Float32Array(count * 3);
+  const cool = new THREE.Color('#8faeb8');
+  const warm = new THREE.Color('#c9a66b');
+  for (let i = 0; i < count; i += 1) {
+    const radius = 22 + Math.random() * 34;
+    const theta = Math.random() * Math.PI * 2;
+    const phi = Math.acos(2 * Math.random() - 1);
+    positions[i * 3] = radius * Math.sin(phi) * Math.cos(theta);
+    positions[i * 3 + 1] = Math.abs(radius * Math.cos(phi)) - 4;
+    positions[i * 3 + 2] = radius * Math.sin(phi) * Math.sin(theta);
+    const color = Math.random() > 0.88 ? warm : cool;
+    colors[i * 3] = color.r;
+    colors[i * 3 + 1] = color.g;
+    colors[i * 3 + 2] = color.b;
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  return new THREE.Points(geometry, new THREE.PointsMaterial({ size: 0.035, vertexColors: true, transparent: true, opacity: 0.55, depthWrite: false }));
+}
+
+function createLightDialTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 512;
+  const ctx = canvas.getContext('2d');
+  const gradient = ctx.createRadialGradient(256, 256, 18, 256, 256, 256);
+  gradient.addColorStop(0, 'rgba(252, 253, 251, 0.96)');
+  gradient.addColorStop(0.58, 'rgba(239, 243, 240, 0.92)');
+  gradient.addColorStop(0.84, 'rgba(226, 233, 229, 0.65)');
+  gradient.addColorStop(1, 'rgba(226, 233, 229, 0)');
+  ctx.fillStyle = gradient;
+  ctx.fillRect(0, 0, 512, 512);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
+function createGround() {
+  const group = new THREE.Group();
+  const darkDisk = new THREE.Mesh(
+    new THREE.CylinderGeometry(11.3, 11.3, 0.06, 96),
+    new THREE.MeshBasicMaterial({ color: '#070c11' }),
+  );
+  darkDisk.position.y = -0.4;
+  const lightDisk = new THREE.Mesh(
+    new THREE.PlaneGeometry(25.2, 25.2),
+    new THREE.MeshBasicMaterial({ map: createLightDialTexture(), transparent: true, depthWrite: false }),
+  );
+  lightDisk.rotation.x = -Math.PI / 2;
+  lightDisk.position.y = -0.37;
+  lightDisk.visible = false;
+  group.add(darkDisk, lightDisk);
+
+  [2.4, 4.2, 6.2, 8.2, 10.6].forEach((radius, index) => {
+    const ring = makeRing(radius, index === 3 ? '#5c7b88' : '#2c4551', index === 3 ? 0.012 : 0.006, index === 3 ? 0.23 : 0.2);
+    ring.material.userData.role = index === 3 ? 'ground-ring-major' : 'ground-ring';
+    ring.position.y = -0.35;
+    group.add(ring);
+  });
+  for (let i = 0; i < 14; i += 1) {
+    const angle = (i / 14) * Math.PI * 2;
+    const points = [
+      new THREE.Vector3(Math.cos(angle) * 2.2, -0.34, Math.sin(angle) * 2.2),
+      new THREE.Vector3(Math.cos(angle) * 10.5, -0.34, Math.sin(angle) * 10.5),
+    ];
+    const geometry = new THREE.BufferGeometry().setFromPoints(points);
+    const lineMat = new THREE.LineBasicMaterial({ color: '#263d48', transparent: true, opacity: 0.17 });
+    lineMat.userData.role = 'ground-spoke';
+    const line = new THREE.Line(geometry, lineMat);
+    group.add(line);
+  }
+  group.userData.darkDisk = darkDisk;
+  group.userData.lightDisk = lightDisk;
+  return group;
+}
+
+function createContactShadow(width = 4.2) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 128;
+  const context = canvas.getContext('2d');
+  const gradient = context.createRadialGradient(64, 64, 8, 64, 64, 64);
+  gradient.addColorStop(0, 'rgba(255, 255, 255, 0.84)');
+  gradient.addColorStop(0.45, 'rgba(255, 255, 255, 0.44)');
+  gradient.addColorStop(1, 'rgba(255, 255, 255, 0)');
+  context.fillStyle = gradient;
+  context.fillRect(0, 0, 128, 128);
+  const material = new THREE.MeshBasicMaterial({
+    color: '#000000',
+    map: new THREE.CanvasTexture(canvas),
+    transparent: true,
+    opacity: 1,
+    depthWrite: false,
+  });
+  material.userData.role = 'shadow';
+  const shadow = new THREE.Mesh(new THREE.PlaneGeometry(width, width), material);
+  shadow.rotation.x = -Math.PI / 2;
+  shadow.position.y = -0.335;
+  return shadow;
+}
+
+function createCenterpiece() {
+  const group = new THREE.Group();
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(1.04, 1.3, 0.26, 48), darkMetal('#14232c'));
+  base.position.y = -0.14;
+  const core = makeCore('#5ac8d8', 0.48);
+  core.position.y = 0.72;
+  group.add(base, core);
+  const rings = [];
+  [0.82, 1.02, 1.23].forEach((radius, index) => {
+    const ring = makeRing(radius, index === 1 ? '#c9a66b' : '#5ac8d8', 0.013, 0.42);
+    ring.position.y = 0.72;
+    ring.rotation.set(Math.PI / 2 + index * 0.5, index * 0.7, 0);
+    rings.push(ring);
+    group.add(ring);
+  });
+  const satellites = new THREE.Group();
+  satellites.position.y = 0.72;
+  ['#c9a66b', '#8faeb8', '#e7ecec'].forEach((color, index) => {
+    const angle = (index / 3) * Math.PI * 2;
+    const satMat = new THREE.MeshBasicMaterial({ color });
+    satMat.userData.role = 'satellite';
+    const satellite = new THREE.Mesh(new THREE.SphereGeometry(0.055, 12, 8), satMat);
+    satellite.position.set(Math.cos(angle) * 1.02, 0, Math.sin(angle) * 1.02);
+    satellites.add(satellite);
+  });
+  group.add(satellites);
+  const label = makeAnnotation('共享运行时', '目标 · 上下文 · 记忆 · 状态', 'runtime-tag');
+  label.position.set(0, 2.05, 0);
+  group.add(label);
+  return {
+    group,
+    update(time) {
+      core.rotation.y = time * 0.3;
+      core.userData.heart.scale.setScalar(0.92 + Math.sin(time * 1.8) * 0.1);
+      satellites.rotation.y = -time * 0.18;
+      rings.forEach((ring, index) => { ring.rotation.z = time * (0.12 + index * 0.05) * (index % 2 ? -1 : 1); });
+    },
+  };
+}
+
+function toLightSignalColor(sourceColor) {
+  const hsl = sourceColor.getHSL({ h: 0, s: 0, l: 0 });
+  if (hsl.s < 0.16 && hsl.l > 0.76) {
+    return new THREE.Color('#0c7f92');
+  }
+  if (hsl.s < 0.16) {
+    return new THREE.Color().setHSL(0.54, 0.14, THREE.MathUtils.clamp(0.42 + (hsl.l - 0.25) * 0.25, 0.36, 0.56));
+  }
+  return new THREE.Color().setHSL(
+    hsl.h,
+    Math.min(0.82, Math.max(hsl.s * 1.35, 0.46)),
+    THREE.MathUtils.clamp(hsl.l * 0.58, 0.3, 0.43),
+  );
+}
+
+export function createUniverse(container, paradigms, onSelect) {
+  const scene = new THREE.Scene();
+  const darkFog = new THREE.FogExp2('#070b0e', 0.021);
+  scene.background = new THREE.Color('#070b0e');
+  scene.fog = darkFog;
+  const camera = new THREE.PerspectiveCamera(42, container.clientWidth / container.clientHeight, 0.1, 120);
+  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75));
+  renderer.setSize(container.clientWidth, container.clientHeight);
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 0.9;
+  container.appendChild(renderer.domElement);
+
+  const pmremGenerator = new THREE.PMREMGenerator(renderer);
+  const studioEnvironment = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
+  pmremGenerator.dispose();
+
+  const labelRenderer = new CSS2DRenderer();
+  labelRenderer.setSize(container.clientWidth, container.clientHeight);
+  labelRenderer.domElement.className = 'label-layer';
+  container.appendChild(labelRenderer.domElement);
+
+  const controls = new OrbitControls(camera, renderer.domElement);
+  controls.enableDamping = true;
+  controls.dampingFactor = 0.06;
+  controls.enablePan = false;
+  controls.minDistance = 4;
+  controls.maxDistance = 110;
+  controls.minPolarAngle = 0.35;
+  controls.maxPolarAngle = Math.PI / 2.08;
+  controls.rotateSpeed = 0.55;
+  controls.zoomSpeed = 0.7;
+
+  const composer = new EffectComposer(renderer);
+  composer.addPass(new RenderPass(scene, camera));
+  const bloom = new UnrealBloomPass(new THREE.Vector2(container.clientWidth, container.clientHeight), 0.48, 0.48, 0.78);
+  composer.addPass(bloom);
+  composer.addPass(new OutputPass());
+
+  const hemiLight = new THREE.HemisphereLight('#8ed9e8', '#071018', 1.1);
+  scene.add(hemiLight);
+  const keyLight = new THREE.DirectionalLight('#d9f5ff', 2.15);
+  keyLight.position.set(4, 12, 8);
+  scene.add(keyLight);
+  const rimLight = new THREE.DirectionalLight('#c9a66b', 1.55);
+  rimLight.position.set(-10, 5, -8);
+  scene.add(rimLight);
+
+  const stars = createStars();
+  const ground = createGround();
+  const centerpiece = createCenterpiece();
+  const centerShadow = createContactShadow(3.5);
+  scene.add(stars, ground, centerShadow, centerpiece.group);
+
+  const pods = new Map();
+  const clickTargets = [];
+  const runtimeLinks = [];
+  paradigms.forEach((item, index) => {
+    const angle = (index / paradigms.length) * Math.PI * 2 - Math.PI / 2;
+    const pod = new THREE.Group();
+    pod.position.set(Math.cos(angle) * 8.1, 0, Math.sin(angle) * 8.1);
+    pod.rotation.y = -angle - Math.PI / 2;
+    const pedestal = makePedestal(item.color);
+    const model = buildParadigmModel(item.id, item.color);
+    pod.add(pedestal.group, model.group);
+    pod.traverse((child) => { child.userData.paradigmId = item.id; });
+    const annotations = [];
+    model.group.traverse((child) => {
+      if (child.userData.annotationElement) annotations.push(child.userData.annotationElement);
+    });
+    const shadow = createContactShadow();
+    shadow.position.x = pod.position.x;
+    shadow.position.z = pod.position.z;
+    scene.add(shadow);
+    const direction = pod.position.clone().normalize();
+    const link = makeTrack([
+      direction.clone().multiplyScalar(1.35).setY(-0.3),
+      direction.clone().multiplyScalar(6.25).setY(-0.3),
+    ], '#5ac8d8', { radius: 0.008, opacity: 0.1 });
+    link.material.userData.role = 'runtime-link';
+    scene.add(link.mesh);
+    runtimeLinks.push({
+      material: link.material,
+      updateOut: addPacket(scene, link, '#8faeb8', { speed: 0.035, offset: index / paradigms.length, size: 0.022 }),
+      updateIn: addPacket(scene, link, '#c9a66b', { speed: 0.028, offset: index / paradigms.length + 0.5, reverse: true, size: 0.018 }),
+    });
+    const labelElement = document.createElement('div');
+    labelElement.className = 'scene-label';
+    labelElement.style.setProperty('--pod-color', item.color);
+    labelElement.innerHTML = `<strong>${item.short}</strong>`;
+    const label = new CSS2DObject(labelElement);
+    label.position.set(0, -0.25, 0);
+    pod.add(label);
+    scene.add(pod);
+    pods.set(item.id, { group: pod, model, labelElement, annotations, angle, scaleTarget: 1 });
+    clickTargets.push(pod);
+  });
+
+  const themedMaterials = new Set();
+  scene.traverse((object) => {
+    if (object === stars || object === ground.userData.darkDisk || object === ground.userData.lightDisk) return;
+    const materials = Array.isArray(object.material) ? object.material : [object.material];
+    materials.forEach((material) => {
+      if (!material || themedMaterials.has(material)) return;
+      material.userData.harnessTheme = {
+        color: material.color?.clone(),
+        emissive: material.emissive?.clone(),
+        emissiveIntensity: material.emissiveIntensity,
+        metalness: material.metalness,
+        roughness: material.roughness,
+        opacity: material.opacity,
+        transmission: material.transmission,
+      };
+      themedMaterials.add(material);
+    });
+  });
+
+  const raycaster = new THREE.Raycaster();
+  const pointer = new THREE.Vector2();
+  let pointerDown = null;
+  let selectedId = null;
+  let cameraTween = null;
+  let playing = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let active = true;
+  let currentTheme = 'dark';
+  let bloomScale = 1;
+  let linkBaseOpacity = 0.1;
+  let speed = 1;
+  let simulationTime = 0;
+  let previousTime = performance.now();
+
+  function updatePointer(event) {
+    const rect = renderer.domElement.getBoundingClientRect();
+    pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+    pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+  }
+
+  function hitTest(event) {
+    updatePointer(event);
+    raycaster.setFromCamera(pointer, camera);
+    const hits = raycaster.intersectObjects(clickTargets, true);
+    return hits.length ? hits[0].object.userData.paradigmId : null;
+  }
+
+  renderer.domElement.addEventListener('pointerdown', (event) => {
+    pointerDown = { x: event.clientX, y: event.clientY };
+    renderer.domElement.style.cursor = 'grabbing';
+  });
+  renderer.domElement.addEventListener('pointerup', (event) => {
+    renderer.domElement.style.cursor = 'grab';
+    if (!pointerDown) return;
+    const distance = Math.hypot(event.clientX - pointerDown.x, event.clientY - pointerDown.y);
+    pointerDown = null;
+    if (distance > 6) return;
+    const id = hitTest(event);
+    if (id) onSelect(id);
+  });
+  renderer.domElement.addEventListener('pointermove', (event) => {
+    if (pointerDown) return;
+    renderer.domElement.style.cursor = hitTest(event) ? 'pointer' : 'grab';
+  });
+  renderer.domElement.addEventListener('pointerleave', () => { pointerDown = null; });
+
+  function moveCamera(position, target, duration = 1200) {
+    cameraTween = {
+      fromPosition: camera.position.clone(),
+      fromTarget: controls.target.clone(),
+      position,
+      target,
+      startedAt: performance.now(),
+      duration,
+    };
+    controls.enabled = false;
+  }
+
+  function getOverviewPose() {
+    if (window.innerWidth < 860) {
+      return { position: new THREE.Vector3(0, 36, 47), target: new THREE.Vector3(0, 0.4, 0) };
+    }
+    const aspect = container.clientWidth / container.clientHeight;
+    const fit = Math.max(1, 1.5 / aspect);
+    return {
+      position: OVERVIEW_POSITION.clone().multiplyScalar(fit),
+      target: OVERVIEW_TARGET.clone(),
+    };
+  }
+
+  function focus(id) {
+    const pod = pods.get(id);
+    if (!pod) return;
+    selectedId = id;
+    pods.forEach((entry, key) => {
+      entry.scaleTarget = key === id ? 1.28 : 0.82;
+      entry.labelElement.classList.toggle('active', key === id);
+      entry.annotations.forEach((element) => {
+        element.classList.toggle('active', key === id);
+        element.classList.toggle('concealed', key !== id);
+      });
+    });
+    const mobile = window.innerWidth < 860;
+    const target = pod.group.position.clone().add(new THREE.Vector3(mobile ? 0 : 0.65, mobile ? -1.05 : 0.68, 0));
+    const offset = new THREE.Vector3(4.7, 4.5, 6.5).normalize().multiplyScalar(mobile ? 14 : 8.5);
+    moveCamera(target.clone().add(offset), target);
+  }
+
+  function overview() {
+    selectedId = null;
+    pods.forEach((entry) => {
+      entry.scaleTarget = 1;
+      entry.labelElement.classList.remove('active');
+      entry.annotations.forEach((element) => element.classList.remove('active', 'concealed'));
+    });
+    const { position, target } = getOverviewPose();
+    moveCamera(position, target, 1100);
+  }
+
+  function setTheme(theme) {
+    currentTheme = theme;
+    const isLight = theme === 'light';
+
+    themedMaterials.forEach((material) => {
+      const state = material.userData.harnessTheme;
+      material.userData.isLight = isLight;
+      if (state.color) material.color.copy(state.color);
+      if (state.emissive) material.emissive.copy(state.emissive);
+      if (state.emissiveIntensity !== undefined) material.emissiveIntensity = state.emissiveIntensity;
+      if (state.metalness !== undefined) material.metalness = state.metalness;
+      if (state.roughness !== undefined) material.roughness = state.roughness;
+      if (state.transmission !== undefined) material.transmission = state.transmission;
+      material.opacity = state.opacity;
+      if (!isLight) return;
+
+      const role = material.userData.role;
+      if (role === 'shadow') {
+        material.color.set('#1c333b');
+        material.opacity = 0.13;
+        return;
+      }
+      if (role === 'housing') {
+        const hsl = state.color.getHSL({ h: 0, s: 0, l: 0 });
+        if (hsl.s > 0.2 && (hsl.h > 0.85 || hsl.h < 0.08)) {
+          material.color.set('#ead3d7');
+        } else {
+          const mappedL = THREE.MathUtils.clamp(0.79 + hsl.l * 0.52, 0.81, 0.93);
+          material.color.setHSL(0.45, 0.07, mappedL);
+        }
+        material.roughness = 0.44;
+        material.metalness = 0.16;
+        return;
+      }
+      if (role === 'plate') {
+        material.color.set('#eef2ef');
+        material.roughness = 0.3;
+        material.metalness = 0.35;
+        return;
+      }
+      if (role === 'brass') {
+        material.color.set('#bc9653');
+        material.roughness = 0.32;
+        material.metalness = 0.65;
+        return;
+      }
+      if (role === 'bolt') {
+        material.color.set('#96a5ab');
+        material.roughness = 0.28;
+        material.metalness = 0.68;
+        return;
+      }
+      if (role === 'slot') {
+        material.color.set('#5f7076');
+        return;
+      }
+      if (role === 'node-body') {
+        const accent = toLightSignalColor(new THREE.Color(material.userData.accent || '#5ac8d8'));
+        material.color.set('#f6f8f6').lerp(accent, 0.24);
+        material.emissive.copy(accent);
+        material.emissiveIntensity = 0.06;
+        material.roughness = 0.28;
+        material.metalness = 0.12;
+        return;
+      }
+      if (role === 'glass') {
+        const accent = toLightSignalColor(state.color);
+        material.color.copy(accent).lerp(new THREE.Color('#ffffff'), 0.32);
+        material.emissive.copy(accent);
+        material.emissiveIntensity = 0.05;
+        material.opacity = 0.26;
+        material.roughness = 0.14;
+        material.metalness = 0.04;
+        material.transmission = 0.36;
+        return;
+      }
+      if (role === 'glow') {
+        const signal = toLightSignalColor(state.color);
+        material.color.copy(signal);
+        material.emissive.copy(signal);
+        material.emissiveIntensity = Math.min(0.32, state.emissiveIntensity * 0.18);
+        material.roughness = 0.26;
+        material.metalness = 0.18;
+        return;
+      }
+      if (role === 'halo') {
+        const signal = toLightSignalColor(state.color);
+        material.color.copy(signal);
+        material.opacity = Math.min(0.08, state.opacity * 0.9);
+        return;
+      }
+      if (role === 'ground-ring-major') {
+        material.color.set('#0e7c90');
+        material.opacity = 0.26;
+        return;
+      }
+      if (role === 'ground-ring') {
+        material.color.set('#6e858c');
+        material.opacity = 0.2;
+        return;
+      }
+      if (role === 'ground-spoke') {
+        material.color.set('#7a9097');
+        material.opacity = 0.18;
+        return;
+      }
+      if (role === 'runtime-link') {
+        material.color.set('#0e7c90');
+        material.opacity = 0.26;
+        return;
+      }
+      if (state.color) {
+        material.color.copy(toLightSignalColor(state.color));
+        if (material.transparent) material.opacity = Math.min(0.84, state.opacity * 1.45);
+      }
+    });
+
+    if (isLight) {
+      scene.background = null;
+      scene.fog = null;
+      scene.environment = studioEnvironment;
+      scene.environmentIntensity = 0.68;
+      renderer.setClearColor(0x000000, 0);
+      ground.userData.darkDisk.visible = false;
+      ground.userData.lightDisk.visible = true;
+      hemiLight.color.set('#ffffff');
+      hemiLight.groundColor.set('#dce4e0');
+      hemiLight.intensity = 1.35;
+      keyLight.color.set('#fffbf2');
+      keyLight.intensity = 1.95;
+      rimLight.color.set('#86bfd0');
+      rimLight.intensity = 1.05;
+      stars.material.opacity = 0.15;
+      bloom.enabled = false;
+      bloomScale = 0;
+      linkBaseOpacity = 0.26;
+    } else {
+      const background = theme === 'neutral' ? '#171a19' : '#070b0e';
+      scene.background = new THREE.Color(background);
+      darkFog.color.set(background);
+      darkFog.density = 0.021;
+      scene.fog = darkFog;
+      scene.environment = null;
+      ground.userData.darkDisk.visible = true;
+      ground.userData.lightDisk.visible = false;
+      ground.userData.darkDisk.material.color.set(theme === 'neutral' ? '#141817' : '#070c11');
+      hemiLight.color.set('#8ed9e8');
+      hemiLight.groundColor.set('#071018');
+      hemiLight.intensity = 1.1;
+      keyLight.color.set('#d9f5ff');
+      keyLight.intensity = 2.15;
+      rimLight.color.set('#c9a66b');
+      rimLight.intensity = 1.55;
+      stars.material.opacity = 0.55;
+      bloom.enabled = true;
+      bloomScale = 1;
+      linkBaseOpacity = 0.1;
+    }
+  }
+
+  function resize() {
+    const width = container.clientWidth;
+    const height = container.clientHeight;
+    if (!width || !height) return;
+    camera.aspect = width / height;
+    camera.fov = window.innerWidth < 860 ? 52 : 42;
+    camera.updateProjectionMatrix();
+    renderer.setSize(width, height);
+    labelRenderer.setSize(width, height);
+    composer.setSize(width, height);
+    if (!selectedId) {
+      const { position, target } = getOverviewPose();
+      if (cameraTween) {
+        cameraTween.position = position;
+        cameraTween.target = target;
+      } else {
+        camera.position.copy(position);
+        controls.target.copy(target);
+      }
+    }
+  }
+  window.addEventListener('resize', resize);
+  const resizeObserver = new ResizeObserver(resize);
+  resizeObserver.observe(container);
+
+  function animate(now) {
+    const delta = Math.min((now - previousTime) / 1000, 0.05);
+    previousTime = now;
+    if (!active) {
+      requestAnimationFrame(animate);
+      return;
+    }
+    if (playing) simulationTime += delta * speed;
+    centerpiece.update(simulationTime);
+    runtimeLinks.forEach((link) => {
+      link.updateOut(simulationTime);
+      link.updateIn(simulationTime);
+      const targetOpacity = selectedId ? linkBaseOpacity * 0.28 : linkBaseOpacity;
+      link.material.opacity = THREE.MathUtils.lerp(link.material.opacity, targetOpacity, 0.06);
+    });
+    pods.forEach((pod) => {
+      pod.model.update(simulationTime);
+      const nextScale = THREE.MathUtils.lerp(pod.group.scale.x, pod.scaleTarget, 0.065);
+      pod.group.scale.setScalar(nextScale);
+      if (!selectedId) pod.group.position.y = Math.sin(simulationTime * 0.55 + pod.angle) * 0.07;
+      else pod.group.position.y = THREE.MathUtils.lerp(pod.group.position.y, 0, 0.08);
+    });
+    stars.rotation.y = simulationTime * 0.002;
+    if (cameraTween) {
+      const raw = Math.min((now - cameraTween.startedAt) / cameraTween.duration, 1);
+      const eased = 1 - Math.pow(1 - raw, 4);
+      camera.position.lerpVectors(cameraTween.fromPosition, cameraTween.position, eased);
+      controls.target.lerpVectors(cameraTween.fromTarget, cameraTween.target, eased);
+      if (raw === 1) {
+        cameraTween = null;
+        controls.enabled = true;
+      }
+    }
+    controls.update();
+    if (currentTheme === 'light') {
+      const targetExposure = selectedId ? 0.98 : 1.04;
+      renderer.toneMappingExposure = THREE.MathUtils.lerp(renderer.toneMappingExposure, targetExposure, 0.06);
+      renderer.render(scene, camera);
+    } else {
+      bloom.strength = THREE.MathUtils.lerp(bloom.strength, (selectedId ? 0.18 : 0.48) * bloomScale, 0.06);
+      renderer.toneMappingExposure = THREE.MathUtils.lerp(renderer.toneMappingExposure, selectedId ? 0.76 : 0.9, 0.06);
+      composer.render();
+    }
+    labelRenderer.render(scene, camera);
+    requestAnimationFrame(animate);
+  }
+
+  const initialView = getOverviewPose();
+  camera.fov = window.innerWidth < 860 ? 52 : 42;
+  camera.position.copy(initialView.position);
+  controls.target.copy(initialView.target);
+  camera.updateProjectionMatrix();
+  controls.update();
+  requestAnimationFrame(animate);
+
+  return {
+    focus,
+    overview,
+    setPlaying(value) { playing = value; },
+    setActive(value) { active = value; },
+    setTheme,
+    setSpeed(value) { speed = value; },
+    get playing() { return playing; },
+    get selectedId() { return selectedId; },
+  };
+}

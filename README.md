@@ -14,7 +14,18 @@ Jack 的 **Harness 工具箱**，用于记录、整理和沉淀日常接触与�
 
 ```text
 harness-jack/
+├── index.html       # Agent Harness 七种范式 3D 控制舱入口
+├── src/
+│   ├── data/        # 七种范式定义与智能体工具图谱数据（含命令行 / 版本 / 开源链接）
+│   ├── scene/       # Three.js 三维装置建模、PBR 材质与多主题光影
+│   ├── main.js      # 应用主逻辑、栏目切换与主题控制
+│   ├── tools.js     # 工具图谱检索、分类筛选与详情抽屉
+│   └── style.css    # 暗 / 中 / 浅三套独立视觉主题样式
 ├── README.md        # 项目介绍与索引（中文）
-├── README.en.md     # Project overview & index (English)
-└── ...              # 后续按具体 Harness 架构或工具模块逐步补充
+└── README.en.md     # Project overview & index (English)
+```
+
+```bash
+npm install
+npm run dev
 ```

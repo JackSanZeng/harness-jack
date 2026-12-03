@@ -14,7 +14,18 @@
 
 ```text
 harness-jack/
+├── index.html       # Interactive 3D Agent Harness Cockpit entry
+├── src/
+│   ├── data/        # 7 Harness paradigms & Agent tools directory (CLI / versions / OSS)
+│   ├── scene/       # Three.js 3D mechanical models, materials & multi-theme lighting
+│   ├── main.js      # App state, navigation & theme controller
+│   ├── tools.js     # Tools explorer, search & detail drawer
+│   └── style.css    # Dark / Neutral / Studio-Light theme system
 ├── README.md        # Project overview & index (Chinese)
-├── README.en.md     # Project overview & index (English)
-└── ...              # Harness architectures & modules (coming soon)
+└── README.en.md     # Project overview & index (English)
+```
+
+```bash
+npm install
+npm run dev
 ```
