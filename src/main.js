@@ -8,12 +8,13 @@ import { createToolsExplorer } from './tools.js';
 import { createAtlasModules } from './atlas.js';
 import { createManualPage } from './manual.js';
 import { createParadigmSimulator } from './simulator.js';
+import { createPaperReader } from './reader.js';
 
 const app = document.querySelector('#app');
 const detailPanel = document.querySelector('#detail-panel');
 const detailContent = document.querySelector('#detail-content');
 const helpModal = document.querySelector('#help-modal');
-const playButton = document.querySelector('#play-button');
+const resetCameraBtn = document.querySelector('#reset-camera-btn');
 const themeToggle = document.querySelector('#theme-toggle');
 const themeIconMoon = document.querySelector('#theme-icon-moon');
 const themeIconSun = document.querySelector('#theme-icon-sun');
@@ -21,12 +22,12 @@ const sectionButtons = [...document.querySelectorAll('[data-section]')];
 const langButtons = [...document.querySelectorAll('[data-lang-value]')];
 
 const sectionViews = {
-  models: document.querySelector('#models-view'),
   tools: document.querySelector('#tools-view'),
-  perks: document.querySelector('#perks-view'),
+  models: document.querySelector('#models-view'),
   benchmarks: document.querySelector('#benchmarks-view'),
   ecosystem: document.querySelector('#ecosystem-view'),
   papers: document.querySelector('#papers-view'),
+  perks: document.querySelector('#perks-view'),
 };
 
 let selectedIndex = -1;
@@ -34,13 +35,20 @@ let currentSection = 'paradigms';
 let currentTheme = 'light';
 let detailTab = 'overview';
 let pendingSimPrompt = '';
-let resumePlaying = true;
 let universe;
 
 const manualPage = createManualPage();
 const simulator = createParadigmSimulator({
   onPulseChange(active) {
     universe?.setSimulationBoost(active);
+  },
+});
+const paperReader = createPaperReader({
+  onJumpParadigm(paradigmId) {
+    detailTab = 'overview';
+    pendingSimPrompt = '';
+    showSection('paradigms');
+    selectParadigm(paradigmId);
   },
 });
 const toolsExplorer = createToolsExplorer({
@@ -60,6 +68,9 @@ const atlasModules = createAtlasModules({
     pendingSimPrompt = prompt;
     showSection('paradigms');
     selectParadigm(paradigmId);
+  },
+  onOpenPaperReader(paperId) {
+    paperReader.open(paperId);
   },
   onOpenSharedDrawer() {
     toolsExplorer.clearActive();
@@ -83,7 +94,7 @@ function updateThemeButtonLabel() {
 function setTheme(theme, persist = true) {
   currentTheme = theme === 'dark' ? 'dark' : 'light';
   app.dataset.theme = currentTheme;
-  document.querySelector('meta[name="theme-color"]').content = currentTheme === 'light' ? '#f4f1ea' : '#0b0c0d';
+  document.querySelector('meta[name="theme-color"]').content = currentTheme === 'light' ? '#f5f2eb' : '#0c0d0f';
   updateThemeButtonLabel();
   universe?.setTheme(currentTheme);
   if (persist) {
@@ -186,12 +197,12 @@ function updateDocumentTitle() {
     document.title = `${pick(item.name, item.nameEn)} · Harness-Jack`;
   } else if (currentSection !== 'paradigms') {
     const navMap = {
-      models: t.navModels,
       tools: t.navTools,
-      perks: t.navPerks,
+      models: t.navModels,
       benchmarks: t.navBenchmarks,
       ecosystem: t.navEcosystem,
       papers: t.navPapers,
+      perks: t.navPerks,
     };
     document.title = `${navMap[currentSection]} · Harness-Jack`;
   } else {
@@ -210,12 +221,13 @@ function applyStaticUiLanguage() {
 
   document.querySelector('#brand-sub').textContent = t.brandSub;
   document.querySelector('[data-section="paradigms"]').textContent = t.navParadigms;
-  document.querySelector('[data-section="models"]').textContent = t.navModels;
   document.querySelector('[data-section="tools"]').textContent = t.navTools;
-  document.querySelector('[data-section="perks"]').textContent = t.navPerks;
+  document.querySelector('[data-section="models"]').textContent = t.navModels;
   document.querySelector('[data-section="benchmarks"]').textContent = t.navBenchmarks;
   document.querySelector('[data-section="ecosystem"]').textContent = t.navEcosystem;
   document.querySelector('[data-section="papers"]').textContent = t.navPapers;
+  document.querySelector('[data-section="perks"]').textContent = t.navPerks;
+  document.querySelector('#reset-camera-label').textContent = t.resetCameraLabel;
 
   updateThemeButtonLabel();
 
@@ -237,7 +249,6 @@ function applyStaticUiLanguage() {
 
   if (selectedIndex >= 0) renderDetail(paradigms[selectedIndex]);
   universe?.setLang(lang);
-  updatePlayControl();
   updateDocumentTitle();
 }
 
@@ -272,23 +283,9 @@ function stepParadigm(direction) {
   selectParadigm(paradigms[next].id);
 }
 
-function updatePlayControl() {
-  const t = uiText[getLang()];
-  const playing = universe?.playing ?? false;
-  document.querySelector('#pause-icon').hidden = !playing;
-  document.querySelector('#play-icon').hidden = playing;
-  playButton.setAttribute('aria-label', playing ? t.pauseLabel : t.playLabel);
-  document.querySelector('#play-state').textContent = playing ? 'LIVE SIMULATION' : 'SIMULATION PAUSED';
-}
-
-function togglePlaying() {
-  if (!universe) return;
-  universe.setPlaying(!universe.playing);
-  updatePlayControl();
-}
-
 function showSection(section) {
   manualPage.close();
+  paperReader.close();
   if (section === currentSection) {
     if (section === 'paradigms') showOverview();
     return;
@@ -296,9 +293,6 @@ function showSection(section) {
   toolsExplorer.closeDetail();
   atlasModules.clearActive();
   showOverview();
-
-  const leavingParadigms = currentSection === 'paradigms' && section !== 'paradigms';
-  if (leavingParadigms) resumePlaying = universe?.playing ?? false;
 
   currentSection = section;
   const isParadigms = section === 'paradigms';
@@ -310,7 +304,7 @@ function showSection(section) {
   });
 
   document.querySelector('#intro').hidden = !isParadigms;
-  document.querySelector('.view-controls').hidden = !isParadigms;
+  if (!isParadigms) resetCameraBtn.hidden = true;
   document.querySelector('#scene').setAttribute('aria-hidden', String(!isParadigms));
 
   sectionButtons.forEach((button) => {
@@ -320,8 +314,7 @@ function showSection(section) {
   });
 
   universe?.setActive(isParadigms);
-  universe?.setPlaying(isParadigms ? resumePlaying : false);
-  updatePlayControl();
+  universe?.setPlaying(isParadigms);
   updateDocumentTitle();
 }
 
@@ -353,7 +346,7 @@ onLangChange(applyStaticUiLanguage);
 
 document.querySelector('#close-detail').addEventListener('click', showOverview);
 document.querySelector('#start-button').addEventListener('click', () => selectParadigm(paradigms[0].id));
-playButton.addEventListener('click', togglePlaying);
+resetCameraBtn.addEventListener('click', showOverview);
 document.querySelector('#help-button').addEventListener('click', openHelp);
 document.querySelector('#close-help').addEventListener('click', closeHelp);
 helpModal.addEventListener('click', (event) => {
@@ -375,15 +368,10 @@ detailContent.addEventListener('click', (event) => {
   const button = event.target.closest('[data-step]');
   if (button) stepParadigm(Number(button.dataset.step));
 });
-document.querySelectorAll('[data-speed]').forEach((button) => {
-  button.addEventListener('click', () => {
-    universe?.setSpeed(Number(button.dataset.speed));
-    document.querySelectorAll('[data-speed]').forEach((item) => item.classList.toggle('active', item === button));
-  });
-});
 
 document.addEventListener('keydown', (event) => {
   if (event.key === 'Escape') {
+    if (paperReader.close()) return;
     if (manualPage.close()) return;
     if (!helpModal.hidden) closeHelp();
     else if (toolsExplorer.closeDetail()) atlasModules.clearActive();
@@ -391,7 +379,7 @@ document.addEventListener('keydown', (event) => {
     else showOverview();
     return;
   }
-  if (manualPage.isOpen || !helpModal.hidden || toolsExplorer.isDetailOpen) return;
+  if (paperReader.isOpen || manualPage.isOpen || !helpModal.hidden || toolsExplorer.isDetailOpen) return;
   if (event.target.matches('input, textarea')) return;
   if (event.key === 'Home') {
     event.preventDefault();
@@ -400,10 +388,7 @@ document.addEventListener('keydown', (event) => {
     return;
   }
   if (currentSection !== 'paradigms') return;
-  if (event.code === 'Space') {
-    event.preventDefault();
-    togglePlaying();
-  } else if (event.key === 'ArrowRight') {
+  if (event.key === 'ArrowRight') {
     stepParadigm(1);
   } else if (event.key === 'ArrowLeft') {
     stepParadigm(-1);
@@ -411,10 +396,13 @@ document.addEventListener('keydown', (event) => {
 });
 
 try {
-  universe = createUniverse(document.querySelector('#scene'), paradigms, selectParadigm);
+  universe = createUniverse(document.querySelector('#scene'), paradigms, selectParadigm, {
+    onViewDirtyChange(isDirty) {
+      if (currentSection === 'paradigms') resetCameraBtn.hidden = !isDirty;
+    },
+  });
   universe.setTheme(initialTheme);
   setLang(getLang(), false);
-  updatePlayControl();
   document.querySelector('#loading').classList.add('done');
   setTimeout(() => { document.querySelector('#loading').hidden = true; }, 550);
 } catch (error) {

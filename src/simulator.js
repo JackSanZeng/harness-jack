@@ -1,7 +1,7 @@
 import { getLang, pick } from './data/i18n.js';
 
 export const quickSamples = [
-  { id: 'bird-bicycle', label: '鹈鹕骑自行车出张图', labelEn: 'Draw a pelican on a bike', prompt: '鹈鹕骑自行车，出张图', promptEn: 'Draw a pelican riding a bicycle' },
+  { id: 'bird-bicycle', label: '鹈鹕骑车 SVG 动图', labelEn: 'Animated Pelican SVG', prompt: '画一个鹈鹕骑自行车的动态图（用 SVG 动画，车轮会转、脚会踩踏板）', promptEn: 'Create an animated SVG of a pelican riding a bicycle with spinning wheels and pedaling legs' },
   { id: 'clean-c-drive', label: '清理 C 盘空间', labelEn: 'Clean up C: drive', prompt: '我 C 盘红了，帮我清理一下', promptEn: 'My C: drive is almost full, help me clean it up' },
   { id: 'fix-repo-bug', label: '项目报错帮我修好', labelEn: 'Fix broken project', prompt: '这个项目跑不起来报错了，帮我修好', promptEn: "This project won't start and throws an error, fix it" },
   { id: 'make-video', label: '做一分钟宣传视频', labelEn: '1-min promo video', prompt: '帮我把这个项目做个一分钟宣传视频', promptEn: 'Make a 1-minute promo video for this project' },

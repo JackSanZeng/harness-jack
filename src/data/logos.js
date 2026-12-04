@@ -2,19 +2,10 @@ import geminiSvg from '../../public/logos/google-antigravity.svg?raw';
 import claudeDesktop from '../../public/logos/claude-desktop.svg?raw';
 import chatgpt from '../../public/logos/chatgpt.svg?raw';
 import deepseekHarness from '../../public/logos/deepseek-harness.svg?raw';
-import opencode from '../../public/logos/opencode.svg?raw';
 import minimaxCode from '../../public/logos/minimax-code.svg?raw';
-import muse from '../../public/logos/muse.svg?raw';
 import grokbot from '../../public/logos/grokbot.svg?raw';
 import hermes from '../../public/logos/hermes.svg?raw';
 import n8n from '../../public/logos/n8n.svg?raw';
-import dify from '../../public/logos/dify.svg?raw';
-import coze from '../../public/logos/coze.svg?raw';
-import hiagent from '../../public/logos/hiagent.svg?raw';
-import langchain from '../../public/logos/langchain.svg?raw';
-import langgraph from '../../public/logos/langgraph.svg?raw';
-import langsmith from '../../public/logos/langsmith.svg?raw';
-import agentscope from '../../public/logos/agentscope.svg?raw';
 import qwen from '../../public/logos/qwen.svg?raw';
 import zhipuSvg from '../../public/logos/zcode.svg?raw';
 import kimiSvg from '../../public/logos/kimi-code.svg?raw';
@@ -29,11 +20,15 @@ const imgLogos = {
   zcode: '/logos/app-zcode.png',
   'doubao-work': '/logos/app-doubao-work.png',
   openclaw: '/logos/openclaw.svg',
+  opencode: '/logos/app-opencode.png',
   dify: '/logos/dify-official.png',
   coze: '/logos/coze.svg',
-  hiagent: '/logos/hiagent.svg',
+  hiagent: '/logos/app-hiagent.png',
   agentscope: '/logos/agentscope.svg',
-  muse: '/logos/muse.svg',
+  muse: '/logos/app-muse.png',
+  langchain: '/logos/langchain.svg',
+  langgraph: '/logos/langgraph.svg',
+  langsmith: '/logos/langsmith.svg',
 };
 
 const rawLogos = {
@@ -41,19 +36,10 @@ const rawLogos = {
   'claude-desktop': claudeDesktop,
   chatgpt,
   'deepseek-harness': deepseekHarness,
-  opencode,
   'minimax-code': minimaxCode,
-  muse,
   grokbot,
   hermes,
   n8n,
-  dify,
-  coze,
-  hiagent,
-  langchain,
-  langgraph,
-  langsmith,
-  agentscope,
   qwen,
   zhipu: zhipuSvg,
   kimi: kimiSvg,

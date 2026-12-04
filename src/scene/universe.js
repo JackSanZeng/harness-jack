@@ -88,6 +88,16 @@ function createGround() {
     const line = new THREE.Line(geometry, lineMat);
     group.add(line);
   }
+  // Four subtle cardinal architectural compass ticks on the outer dial
+  for (let i = 0; i < 4; i += 1) {
+    const angle = (i / 4) * Math.PI * 2;
+    const tickMat = new THREE.MeshBasicMaterial({ color: '#966f3a', transparent: true, opacity: 0.45 });
+    tickMat.userData.role = 'brass-tick';
+    const tick = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.012, 0.035), tickMat);
+    tick.position.set(Math.cos(angle) * 10.6, -0.34, Math.sin(angle) * 10.6);
+    tick.rotation.y = -angle;
+    group.add(tick);
+  }
   group.userData.darkDisk = darkDisk;
   group.userData.lightDisk = lightDisk;
   return group;
@@ -173,7 +183,7 @@ function toLightSignalColor(sourceColor) {
   );
 }
 
-export function createUniverse(container, paradigms, onSelect) {
+export function createUniverse(container, paradigms, onSelect, { onViewDirtyChange } = {}) {
   const scene = new THREE.Scene();
   const darkFog = new THREE.FogExp2('#070b0e', 0.021);
   scene.background = new THREE.Color('#070b0e');
@@ -266,11 +276,15 @@ export function createUniverse(container, paradigms, onSelect) {
     labelElement.className = 'scene-label';
     labelElement.style.setProperty('--pod-color', item.color);
     labelElement.innerHTML = `<strong>${item.short}</strong>`;
+    labelElement.addEventListener('click', (event) => {
+      event.stopPropagation();
+      onSelect(item.id);
+    });
     const label = new CSS2DObject(labelElement);
     label.position.set(0, -0.25, 0);
     pod.add(label);
     scene.add(pod);
-    pods.set(item.id, { item, group: pod, model, labelElement, annotations, angle, scaleTarget: 1 });
+    pods.set(item.id, { item, group: pod, shadow, linkMaterial: link.material, model, labelElement, annotations, angle, scaleTarget: 1 });
     clickTargets.push(pod);
   });
 
@@ -296,7 +310,9 @@ export function createUniverse(container, paradigms, onSelect) {
   const raycaster = new THREE.Raycaster();
   const pointer = new THREE.Vector2();
   let pointerDown = null;
+  let hoveredId = null;
   let selectedId = null;
+  let viewDirty = false;
   let cameraTween = null;
   let playing = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   let active = true;
@@ -339,6 +355,16 @@ export function createUniverse(container, paradigms, onSelect) {
     return hits.length ? hits[0].object.userData.paradigmId : null;
   }
 
+  function setHovered(nextId) {
+    if (hoveredId === nextId) return;
+    hoveredId = nextId;
+    pods.forEach((entry, key) => {
+      const hovered = !selectedId && key === hoveredId;
+      entry.labelElement.classList.toggle('is-hovered', hovered);
+      if (!selectedId) entry.scaleTarget = hovered ? 1.07 : 1;
+    });
+  }
+
   renderer.domElement.addEventListener('pointerdown', (event) => {
     pointerDown = { x: event.clientX, y: event.clientY };
     renderer.domElement.style.cursor = 'grabbing';
@@ -354,9 +380,21 @@ export function createUniverse(container, paradigms, onSelect) {
   });
   renderer.domElement.addEventListener('pointermove', (event) => {
     if (pointerDown) return;
-    renderer.domElement.style.cursor = hitTest(event) ? 'pointer' : 'grab';
+    const hit = hitTest(event);
+    setHovered(hit);
+    renderer.domElement.style.cursor = hit ? 'pointer' : 'grab';
   });
-  renderer.domElement.addEventListener('pointerleave', () => { pointerDown = null; });
+  renderer.domElement.addEventListener('pointerleave', () => {
+    pointerDown = null;
+    setHovered(null);
+  });
+
+  controls.addEventListener('start', () => {
+    if (!selectedId && !viewDirty) {
+      viewDirty = true;
+      onViewDirtyChange?.(true);
+    }
+  });
 
   function moveCamera(position, target, duration = 1200) {
     cameraTween = {
@@ -385,7 +423,12 @@ export function createUniverse(container, paradigms, onSelect) {
   function focus(id) {
     const pod = pods.get(id);
     if (!pod) return;
+    setHovered(null);
     selectedId = id;
+    if (viewDirty) {
+      viewDirty = false;
+      onViewDirtyChange?.(false);
+    }
     targetViewOffsetRatio = computeTargetViewOffsetRatio();
     pods.forEach((entry, key) => {
       entry.scaleTarget = key === id ? 1.28 : 0.82;
@@ -403,6 +446,11 @@ export function createUniverse(container, paradigms, onSelect) {
 
   function overview() {
     selectedId = null;
+    setHovered(null);
+    if (viewDirty) {
+      viewDirty = false;
+      onViewDirtyChange?.(false);
+    }
     targetViewOffsetRatio = computeTargetViewOffsetRatio();
     pods.forEach((entry) => {
       entry.scaleTarget = 1;
@@ -432,7 +480,12 @@ export function createUniverse(container, paradigms, onSelect) {
       const role = material.userData.role;
       if (role === 'shadow') {
         material.color.set('#2b241c');
-        material.opacity = 0.12;
+        material.opacity = 0.16;
+        return;
+      }
+      if (role === 'brass-tick') {
+        material.color.set('#966f3a');
+        material.opacity = 0.5;
         return;
       }
       if (role === 'housing') {
@@ -628,12 +681,18 @@ export function createUniverse(container, paradigms, onSelect) {
       const targetOpacity = selectedId ? linkBaseOpacity * 0.28 : linkBaseOpacity;
       link.material.opacity = THREE.MathUtils.lerp(link.material.opacity, targetOpacity, 0.06);
     });
-    pods.forEach((pod) => {
+    pods.forEach((pod, key) => {
       pod.model.update(simulationTime);
-      const nextScale = THREE.MathUtils.lerp(pod.group.scale.x, pod.scaleTarget, 0.065);
+      const nextScale = THREE.MathUtils.lerp(pod.group.scale.x, pod.scaleTarget, 0.08);
       pod.group.scale.setScalar(nextScale);
-      if (!selectedId) pod.group.position.y = Math.sin(simulationTime * 0.55 + pod.angle) * 0.07;
-      else pod.group.position.y = THREE.MathUtils.lerp(pod.group.position.y, 0, 0.08);
+      const hovered = !selectedId && key === hoveredId;
+      if (!selectedId) {
+        const targetY = Math.sin(simulationTime * 0.55 + pod.angle) * 0.07 + (hovered ? 0.15 : 0);
+        pod.group.position.y = THREE.MathUtils.lerp(pod.group.position.y, targetY, 0.14);
+        pod.linkMaterial.opacity = THREE.MathUtils.lerp(pod.linkMaterial.opacity, hovered ? Math.min(0.68, linkBaseOpacity * 2.4) : linkBaseOpacity, 0.12);
+      } else {
+        pod.group.position.y = THREE.MathUtils.lerp(pod.group.position.y, 0, 0.08);
+      }
     });
     stars.rotation.y = simulationTime * 0.002;
     if (cameraTween) {

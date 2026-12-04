@@ -1,4 +1,4 @@
-import { benchmarks, benchmarkCategories } from './data/benchmarks.js';
+import { benchmarks, benchmarkTypeFilters, benchmarkScenarioFilters } from './data/benchmarks.js';
 import { skills, skillCategories, papers, paperCategories } from './data/ecosystem.js';
 import { modelFamilies, modelCategories } from './data/models.js';
 import { perks, perkCategories, getPerkStatus } from './data/perks.js';
@@ -57,12 +57,13 @@ function renderBeforeAfterCompare(skill, expanded = false) {
   `;
 }
 
-export function createAtlasModules({ onJumpParadigm, onSimulateBenchmark, onOpenSharedDrawer }) {
+export function createAtlasModules({ onJumpParadigm, onSimulateBenchmark, onOpenPaperReader, onOpenSharedDrawer }) {
   const modal = document.querySelector('#tool-modal');
   const detail = document.querySelector('#tool-detail-content');
   let modelCat = 'all';
   let perkCat = 'all';
-  let benchCat = 'all';
+  let benchType = 'all';
+  let benchScenario = 'all';
   let ecoCat = 'all';
   let paperCat = 'all';
   let activeDrawer = null;
@@ -193,27 +194,33 @@ export function createAtlasModules({ onJumpParadigm, onSimulateBenchmark, onOpen
   function renderBenchmarks() {
     const lang = getLang();
     const t = uiText[lang];
-    const cats = benchmarkCategories[lang];
+    const typeFilters = benchmarkTypeFilters[lang];
+    const scenarioFilters = benchmarkScenarioFilters[lang];
+
     document.querySelector('#bench-kicker').textContent = t.benchKicker;
     document.querySelector('#bench-title-main').textContent = t.benchTitleMain;
     document.querySelector('#bench-title-accent').textContent = t.benchTitleAccent;
     document.querySelector('#bench-subtitle').textContent = t.benchSubtitle;
 
-    document.querySelector('#bench-filters').innerHTML = Object.entries(cats).map(([k, v]) => `
-      <button class="${benchCat === k ? 'active' : ''}" data-bench-cat="${k}" aria-pressed="${benchCat === k}">${v}</button>
+    document.querySelector('#bench-filters').innerHTML = Object.entries(typeFilters).map(([k, v]) => `
+      <button class="${benchType === k ? 'active' : ''}" data-bench-type="${k}" aria-pressed="${benchType === k}">${v}</button>
+    `).join('');
+
+    document.querySelector('#bench-scenarios').innerHTML = Object.entries(scenarioFilters).map(([k, v]) => `
+      <button class="${benchScenario === k ? 'active' : ''}" data-bench-scenario="${k}" aria-pressed="${benchScenario === k}">${v}</button>
     `).join('');
 
     const list = benchmarks.filter((b) => {
-      if (benchCat === 'all') return true;
-      if (benchCat === 'casual') return b.kind === 'casual';
-      if (benchCat === 'official') return b.kind === 'official';
-      return b.category === benchCat;
+      const okType = benchType === 'all' || b.kind === benchType;
+      const okScenario = benchScenario === 'all' || b.scenario === benchScenario;
+      return okType && okScenario;
     });
     document.querySelector('#bench-count').textContent = `${String(list.length).padStart(2, '0')} ITEMS`;
 
     document.querySelector('#bench-grid').innerHTML = list.map((item) => {
       const title = pick(item.title, item.titleEn);
       const pLabel = pick(item.paradigmLabel, item.paradigmLabelEn);
+      const scenarioLabel = scenarioFilters[item.scenario] || '';
       const isOfficial = item.kind === 'official';
 
       if (isOfficial) {
@@ -223,9 +230,7 @@ export function createAtlasModules({ onJumpParadigm, onSimulateBenchmark, onOpen
           <article class="bench-card is-official" style="--tool-color: ${item.color}" data-bench-id="${item.id}">
             <div class="bench-card-head">
               <span class="bench-type-tag is-official">${t.benchTypeOfficial} · ${item.org}</span>
-              <button type="button" class="paradigm-jump-chip" data-jump-paradigm="${item.paradigmId}" title="${t.jumpParadigm}">
-                ${pLabel} ↗
-              </button>
+              <span class="bench-scenario-pill">${scenarioLabel}</span>
             </div>
             <h3 class="bench-card-title">${title}</h3>
             <div class="bench-official-metric">
@@ -235,9 +240,12 @@ export function createAtlasModules({ onJumpParadigm, onSimulateBenchmark, onOpen
             <p class="bench-official-method">${evalMethod}</p>
             <div class="bench-card-actions">
               <a class="mini-action-btn" href="${item.officialUrl}" target="_blank" rel="noopener noreferrer">${t.benchOfficialBtn} ↗</a>
-              <button type="button" class="bench-detail-trigger" data-open-bench="${item.id}">
-                <span>${lang === 'en' ? 'Protocol' : '评测细则'}</span><i aria-hidden="true">→</i>
-              </button>
+              <div class="bench-right-actions">
+                <button type="button" class="paradigm-jump-chip" data-jump-paradigm="${item.paradigmId}" title="${t.jumpParadigm}">${pLabel} ↗</button>
+                <button type="button" class="bench-detail-trigger" data-open-bench="${item.id}">
+                  <span>${lang === 'en' ? 'Protocol' : '细则'}</span><i aria-hidden="true">→</i>
+                </button>
+              </div>
             </div>
           </article>
         `;
@@ -248,22 +256,16 @@ export function createAtlasModules({ onJumpParadigm, onSimulateBenchmark, onOpen
         <article class="bench-card is-casual" style="--tool-color: ${item.color}" data-bench-id="${item.id}">
           <div class="bench-card-head">
             <span class="bench-type-tag is-casual">${t.benchTypeCasual} · ${item.code}</span>
-            <button type="button" class="paradigm-jump-chip" data-jump-paradigm="${item.paradigmId}" title="${t.jumpParadigm}">
-              ${pLabel} ↗
-            </button>
+            <span class="bench-scenario-pill">${scenarioLabel}</span>
           </div>
           <h3 class="bench-card-title">${title}</h3>
           <blockquote class="bench-prompt-box">“${prompt}”</blockquote>
           <div class="bench-card-actions">
-            <div class="bench-btn-group">
-              <button type="button" class="mini-action-btn" data-copy-prompt="${item.id}">${t.copyBtn}</button>
-              <button type="button" class="mini-action-btn is-sim" data-simulate-prompt="${encodeURIComponent(prompt)}" data-simulate-paradigm="${item.paradigmId}">
-                ▶ ${t.benchSimulateBtn}
-              </button>
+            <button type="button" class="mini-action-btn" data-copy-prompt="${item.id}">${t.copyBtn}</button>
+            <div class="bench-right-actions">
+              <button type="button" class="paradigm-jump-chip" data-jump-paradigm="${item.paradigmId}" title="${t.jumpParadigm}">${pLabel} ↗</button>
+              <button type="button" class="bench-detail-trigger" data-open-bench="${item.id}"><i aria-hidden="true">→</i></button>
             </div>
-            <button type="button" class="bench-detail-trigger" data-open-bench="${item.id}">
-              <i aria-hidden="true">→</i>
-            </button>
           </div>
         </article>
       `;
@@ -347,8 +349,10 @@ export function createAtlasModules({ onJumpParadigm, onSimulateBenchmark, onOpen
             <p>${takeaway}</p>
           </div>
           <div class="paper-footer">
-            <a class="mini-action-btn paper-link-btn" href="${paper.url}" target="_blank" rel="noopener noreferrer">${t.readPaperBtn} ↗</a>
-            <button type="button" class="bench-detail-trigger" data-open-paper="${paper.id}"><span>${cats[paper.category]}</span><i aria-hidden="true">→</i></button>
+            <button type="button" class="mini-action-btn is-sim" data-read-paper="${paper.id}">
+              ${t.readPaperBtn}
+            </button>
+            <a class="eco-ext-link" href="${paper.url}" target="_blank" rel="noopener noreferrer">${paper.arxivId ? `arXiv:${paper.arxivId} ↗` : 'Origin ↗'}</a>
           </div>
         </article>
       `;
@@ -474,15 +478,12 @@ export function createAtlasModules({ onJumpParadigm, onSimulateBenchmark, onOpen
     } else {
       const prompt = pick(item.prompt, item.promptEn);
       detail.innerHTML = `
-        <p class="detail-code" style="--active-color: ${item.color}">${item.code} · ${pLabel}</p>
+        <p class="detail-code" style="--active-color: ${item.color}">${t.benchTypeCasual} · ${item.code} · ${pLabel}</p>
         <h2 id="tool-detail-title">${title}</h2>
         <div class="drawer-prompt-block" style="--tool-color: ${item.color}">
           <p class="section-label">${t.benchPromptLabel}</p>
           <blockquote>“${prompt}”</blockquote>
-          <div class="bench-btn-group">
-            <button type="button" class="mini-action-btn" data-copy-prompt="${item.id}">${t.copyBtn}</button>
-            <button type="button" class="mini-action-btn is-sim" data-simulate-prompt="${encodeURIComponent(prompt)}" data-simulate-paradigm="${item.paradigmId}">▶ ${t.benchSimulateBtn}</button>
-          </div>
+          <button type="button" class="mini-action-btn" data-copy-prompt="${item.id}">${t.copyBtn}</button>
         </div>
         <div class="tool-capabilities">
           <p class="section-label">${t.benchCheckLabel}</p>
@@ -493,7 +494,7 @@ export function createAtlasModules({ onJumpParadigm, onSimulateBenchmark, onOpen
           <p>${pitfall}</p>
         </div>
         <div class="tool-links-row">
-          <button type="button" class="tool-official" data-simulate-prompt="${encodeURIComponent(prompt)}" data-simulate-paradigm="${item.paradigmId}">▶ ${t.benchSimulateBtn} (${pLabel})<span aria-hidden="true">→</span></button>
+          <button type="button" class="tool-official" data-jump-paradigm="${item.paradigmId}">${t.jumpParadigm} (${pLabel})<span aria-hidden="true">→</span></button>
         </div>
       `;
     }
@@ -534,44 +535,15 @@ export function createAtlasModules({ onJumpParadigm, onSimulateBenchmark, onOpen
     modal.hidden = false;
   }
 
-  function openPaperDrawer(id) {
-    const paper = papers.find((p) => p.id === id);
-    if (!paper) return;
-    activeDrawer = { type: 'paper', id };
-    onOpenSharedDrawer?.();
-    const t = uiText[getLang()];
-    const summary = pick(paper.summary, paper.summaryEn);
-    const takeaway = pick(paper.takeaway, paper.takeawayEn);
-    const matchedParadigm = paradigms.find((item) => item.id === paper.paradigmId);
-    const pName = matchedParadigm ? pick(matchedParadigm.name, matchedParadigm.nameEn) : '';
-
-    detail.innerHTML = `
-      <p class="detail-code" style="--active-color: ${paper.color}">${paper.year} · ${paper.venue}</p>
-      <h2 id="tool-detail-title" class="drawer-paper-title">${paper.title}</h2>
-      <p class="tool-detail-tagline">${paper.authors}</p>
-      <div class="tool-scenario">
-        <p class="section-label">${t.paperContributionLabel}</p>
-        <p>${summary}</p>
-      </div>
-      <div class="tool-scenario">
-        <p class="section-label">${t.paperTakeawayLabel}</p>
-        <p>${takeaway}</p>
-      </div>
-      <div class="tool-links-row">
-        <a class="tool-official" href="${paper.url}" target="_blank" rel="noopener noreferrer">${t.readPaperBtn}<span aria-hidden="true">↗</span></a>
-        ${matchedParadigm ? `<button type="button" class="tool-official tool-official-secondary" data-jump-paradigm="${paper.paradigmId}">${t.jumpParadigm} (${pName})<span aria-hidden="true">→</span></button>` : ''}
-      </div>
-    `;
-    modal.hidden = false;
-  }
-
   document.addEventListener('click', (event) => {
     const modelFilter = event.target.closest('[data-model-cat]');
     if (modelFilter) { modelCat = modelFilter.dataset.modelCat; renderModels(); return; }
     const perkFilter = event.target.closest('[data-perk-cat]');
     if (perkFilter) { perkCat = perkFilter.dataset.perkCat; renderPerks(); return; }
-    const benchFilter = event.target.closest('[data-bench-cat]');
-    if (benchFilter) { benchCat = benchFilter.dataset.benchCat; renderBenchmarks(); return; }
+    const benchTypeBtn = event.target.closest('[data-bench-type]');
+    if (benchTypeBtn) { benchType = benchTypeBtn.dataset.benchType; renderBenchmarks(); return; }
+    const benchScenarioBtn = event.target.closest('[data-bench-scenario]');
+    if (benchScenarioBtn) { benchScenario = benchScenarioBtn.dataset.benchScenario; renderBenchmarks(); return; }
     const ecoFilter = event.target.closest('[data-eco-cat]');
     if (ecoFilter) { ecoCat = ecoFilter.dataset.ecoCat; renderEcosystem(); return; }
     const paperFilter = event.target.closest('[data-paper-cat]');
@@ -615,6 +587,13 @@ export function createAtlasModules({ onJumpParadigm, onSimulateBenchmark, onOpen
 
     if (event.target.closest('a')) return;
 
+    const readPaperBtn = event.target.closest('[data-read-paper]');
+    if (readPaperBtn) {
+      event.stopPropagation();
+      onOpenPaperReader?.(readPaperBtn.dataset.readPaper);
+      return;
+    }
+
     const openModel = event.target.closest('.model-card');
     if (openModel) { openModelDrawer(openModel.dataset.modelId); return; }
     const openPerk = event.target.closest('[data-open-perk], .perk-card');
@@ -623,8 +602,8 @@ export function createAtlasModules({ onJumpParadigm, onSimulateBenchmark, onOpen
     if (openBench) { openBenchmarkDrawer(openBench.dataset.openBench || openBench.dataset.benchId); return; }
     const openSkill = event.target.closest('[data-open-skill], .eco-card');
     if (openSkill) { openSkillDrawer(openSkill.dataset.openSkill || openSkill.dataset.skillId); return; }
-    const openPaper = event.target.closest('[data-open-paper], .paper-card');
-    if (openPaper) { openPaperDrawer(openPaper.dataset.openPaper || openPaper.dataset.paperId); }
+    const openPaper = event.target.closest('.paper-card');
+    if (openPaper) { onOpenPaperReader?.(openPaper.dataset.paperId); }
   });
 
   onLangChange(() => {
@@ -638,7 +617,6 @@ export function createAtlasModules({ onJumpParadigm, onSimulateBenchmark, onOpen
       else if (activeDrawer.type === 'perk') openPerkDrawer(activeDrawer.id);
       else if (activeDrawer.type === 'bench') openBenchmarkDrawer(activeDrawer.id);
       else if (activeDrawer.type === 'skill') openSkillDrawer(activeDrawer.id);
-      else if (activeDrawer.type === 'paper') openPaperDrawer(activeDrawer.id);
     }
   });
 
