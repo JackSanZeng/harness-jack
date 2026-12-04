@@ -80,3 +80,41 @@ test('vault refreshes quota via /api/quota and handles PKCE OAuth edge cases cle
   assert.equal(v1.getCredential('openrouter').quota.balance, 15.75);
   assert.equal(replacedUrl, '/');
 });
+
+test('vault rejects malformed import JSON and prevents stale refreshQuota clobbering concurrent updates', async () => {
+  const storage = createMemoryStorage();
+  let resolveQuota;
+  const vault = createVault({
+    storage,
+    fetchImpl: () => new Promise((resolve) => { resolveQuota = resolve; }),
+  });
+
+  vault.saveKey('deepseek', { apiKey: 'sk-ds-1' });
+  assert.throws(() => vault.importVaultJson('{"credentials": null}'));
+  assert.throws(() => vault.importVaultJson('{"credentials": []}'));
+  assert.equal(vault.getCredential('deepseek').apiKey, 'sk-ds-1');
+
+  // Start async quota refresh, record chat usage mid-flight, ensure refresh doesn't overwrite usageLedger
+  const pendingQuota = vault.refreshQuota('deepseek');
+  vault.recordChatUsage('deepseek', { promptTokens: 50, completionTokens: 30 });
+  resolveQuota(new Response(JSON.stringify({ ok: true, valid: true, balance: 12.5, currency: 'CNY' }), { status: 200 }));
+  await pendingQuota;
+
+  const updated = vault.getCredential('deepseek');
+  assert.equal(updated.quota.balance, 12.5);
+  assert.equal(updated.usageLedger.promptTokens, 50);
+  assert.equal(updated.usageLedger.completionTokens, 30);
+
+  // If key is removed mid-flight, refreshQuota must not resurrect deleted credential
+  let resolveSecond;
+  const v2 = createVault({
+    storage: createMemoryStorage(),
+    fetchImpl: () => new Promise((r) => { resolveSecond = r; }),
+  });
+  v2.saveKey('openai', { apiKey: 'sk-oa-del' });
+  const p2 = v2.refreshQuota('openai');
+  v2.removeKey('openai');
+  resolveSecond(new Response(JSON.stringify({ ok: true, valid: true }), { status: 200 }));
+  await p2;
+  assert.equal(v2.getCredential('openai'), null);
+});

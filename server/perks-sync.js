@@ -8,7 +8,10 @@ export async function syncPerksCatalog({ fetchImpl = fetch, now = new Date() } =
   let syncError = null;
 
   try {
-    const res = await fetchImpl('https://openrouter.ai/api/v1/models', { method: 'GET' });
+    const res = await fetchImpl('https://openrouter.ai/api/v1/models', {
+      method: 'GET',
+      signal: AbortSignal.timeout?.(12_000),
+    });
     if (res.ok) {
       const json = await res.json();
       const rows = Array.isArray(json?.data) ? json.data : [];

@@ -145,15 +145,15 @@ export const PROVIDER_ENDPOINTS = {
 };
 
 export function resolveProviderConfig(providerId, region) {
+  if (typeof providerId !== 'string' || !Object.hasOwn(PROVIDER_ENDPOINTS, providerId)) {
+    throw new ProviderValidationError(`Unsupported provider: ${String(providerId)}`, 400);
+  }
   const entry = PROVIDER_ENDPOINTS[providerId];
-  if (!entry) {
-    throw new ProviderValidationError(`Unsupported provider: ${providerId}`, 400);
-  }
   const targetRegion = region || entry.defaultRegion;
-  const baseUrl = entry.regions[targetRegion];
-  if (!baseUrl) {
-    throw new ProviderValidationError(`Unsupported region "${targetRegion}" for provider "${providerId}"`, 400);
+  if (typeof targetRegion !== 'string' || !Object.hasOwn(entry.regions, targetRegion)) {
+    throw new ProviderValidationError(`Unsupported region "${String(targetRegion)}" for provider "${providerId}"`, 400);
   }
+  const baseUrl = entry.regions[targetRegion];
   return {
     providerId: entry.id,
     protocol: entry.protocol,
@@ -164,6 +164,9 @@ export function resolveProviderConfig(providerId, region) {
 }
 
 function buildAuthHeaders(protocol, apiKey) {
+  if (typeof apiKey !== 'string' || !apiKey.trim() || /[\r\n\x00-\x1F\x7F]|[^\x20-\x7E]/.test(apiKey)) {
+    throw new ProviderValidationError('Invalid API key format or characters', 400);
+  }
   if (protocol === 'anthropic') {
     return {
       'x-api-key': apiKey,
@@ -214,8 +217,12 @@ export async function fetchProviderQuota({ providerId, region, apiKey, fetchImpl
   const url = `${baseUrl}${entry.quotaPath}`;
   const headers = buildAuthHeaders(protocol, apiKey);
 
-  const response = await fetchImpl(url, { method: 'GET', headers });
-  const rateLimit = extractRateLimitHeaders(protocol, response.headers);
+  const response = await fetchImpl(url, {
+    method: 'GET',
+    headers,
+    signal: AbortSignal.timeout?.(15_000),
+  });
+  let rateLimit = extractRateLimitHeaders(protocol, response.headers);
 
   let payload = null;
   const rawText = await response.text();
@@ -226,6 +233,30 @@ export async function fetchProviderQuota({ providerId, region, apiKey, fetchImpl
   }
 
   if (!response.ok) {
+    // MiniMax fallback: non-Token-Plan standard accounts may return 404/400 on /token_plan/remains; verify free /models instead
+    if (providerId === 'minimax' && response.status !== 401 && response.status !== 403) {
+      const fbRes = await fetchImpl(`${baseUrl}/models`, {
+        method: 'GET',
+        headers,
+        signal: AbortSignal.timeout?.(15_000),
+      });
+      rateLimit = extractRateLimitHeaders(protocol, fbRes.headers) || rateLimit;
+      if (fbRes.ok) {
+        const fbJson = await fbRes.json().catch(() => null);
+        const modelCount = Array.isArray(fbJson?.data) ? fbJson.data.length : null;
+        return {
+          ok: true,
+          valid: true,
+          providerId,
+          region: resolved.region,
+          mode: 'meter',
+          modelCount,
+          rateLimit,
+          checkedAt: Date.now(),
+          note: 'Verified via /models fallback',
+        };
+      }
+    }
     return {
       ok: false,
       valid: false,

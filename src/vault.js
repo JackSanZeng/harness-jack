@@ -10,10 +10,13 @@ function base64UrlEncode(bytes) {
 }
 
 async function generatePkcePair() {
+  if (!globalThis.crypto?.subtle || !globalThis.crypto?.getRandomValues) {
+    throw new Error('PKCE OAuth requires HTTPS or localhost (WebCrypto unavailable on plain LAN HTTP).');
+  }
   const randomBytes = new Uint8Array(32);
-  crypto.getRandomValues(randomBytes);
+  globalThis.crypto.getRandomValues(randomBytes);
   const verifier = base64UrlEncode(randomBytes);
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier));
+  const digest = await globalThis.crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier));
   const challenge = base64UrlEncode(new Uint8Array(digest));
   return { verifier, challenge };
 }
@@ -41,8 +44,13 @@ export function createVault({
       const raw = storage.getItem(VAULT_STORAGE_KEY);
       if (!raw) return;
       const parsed = JSON.parse(raw);
-      if (parsed && typeof parsed.credentials === 'object') {
-        state = { credentials: parsed.credentials || {} };
+      if (
+        parsed &&
+        parsed.credentials !== null &&
+        typeof parsed.credentials === 'object' &&
+        !Array.isArray(parsed.credentials)
+      ) {
+        state = { credentials: parsed.credentials };
       }
     } catch {
       state = { credentials: {} };
@@ -136,16 +144,21 @@ export function createVault({
         body: JSON.stringify({ providerId, region: cred.region }),
       });
       const data = await res.json();
+      const latest = state.credentials[providerId];
+      if (!latest) return data;
       state.credentials[providerId] = {
-        ...cred,
+        ...latest,
         quota: data,
       };
       persist();
       return data;
     } catch (err) {
       const fallback = { ok: false, valid: false, providerId, note: err?.message || 'Network error', checkedAt: Date.now() };
-      state.credentials[providerId] = { ...cred, quota: fallback };
-      persist();
+      const latest = state.credentials[providerId];
+      if (latest) {
+        state.credentials[providerId] = { ...latest, quota: fallback };
+        persist();
+      }
       return fallback;
     }
   }
@@ -213,10 +226,15 @@ export function createVault({
 
   function importVaultJson(raw) {
     const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
-    if (!parsed || typeof parsed.credentials !== 'object') {
+    if (
+      !parsed ||
+      parsed.credentials === null ||
+      typeof parsed.credentials !== 'object' ||
+      Array.isArray(parsed.credentials)
+    ) {
       throw new Error('Invalid vault backup JSON');
     }
-    state = { credentials: parsed.credentials };
+    state = { credentials: { ...parsed.credentials } };
     persist();
   }
 

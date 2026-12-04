@@ -156,3 +156,31 @@ test('builds protocol-specific chat payloads and parses SSE events + rate-limit 
     { deltas: ['gem'], usage: { promptTokens: 8, completionTokens: 4, totalTokens: 12 }, done: false },
   );
 });
+
+test('blocks prototype property lookups, invalid key chars, and verifies MiniMax /models fallback', async () => {
+  assert.throws(
+    () => resolveProviderConfig('toString'),
+    (err) => err instanceof ProviderValidationError && err.status === 400,
+  );
+  assert.throws(
+    () => resolveProviderConfig('kimi', 'constructor'),
+    (err) => err instanceof ProviderValidationError && err.status === 400,
+  );
+  await assert.rejects(
+    () => fetchProviderQuota({ providerId: 'openai', apiKey: 'sk-bad\nkey', fetchImpl: fetch }),
+    (err) => err instanceof ProviderValidationError && err.status === 400,
+  );
+
+  const calls = [];
+  const mmFallbackFetch = async (url) => {
+    calls.push(url);
+    if (url.endsWith('/token_plan/remains')) return new Response('not found', { status: 404 });
+    if (url.endsWith('/models')) return new Response(JSON.stringify({ data: [{ id: 'MiniMax-M1' }] }), { status: 200 });
+    return new Response('err', { status: 500 });
+  };
+  const mm = await fetchProviderQuota({ providerId: 'minimax', region: 'cn', apiKey: 'sk-mm-std', fetchImpl: mmFallbackFetch });
+  assert.equal(mm.valid, true);
+  assert.equal(mm.mode, 'meter');
+  assert.equal(mm.modelCount, 1);
+  assert.equal(calls.length, 2);
+});

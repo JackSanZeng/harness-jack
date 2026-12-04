@@ -78,10 +78,10 @@ function formatQuotaPill(item, cred, lang) {
     return { cls: 'is-warn', text: isEn ? 'Auth / Quota Warning' : 'Key 校验异常' };
   }
   if (q && q.balance !== undefined && q.balance !== null) {
-    return { cls: 'is-live', text: `${isEn ? 'Bal' : '余额'} ${q.balance} ${q.currency || ''}`.trim() };
+    return { cls: 'is-live', text: `${isEn ? 'Bal' : '余额'} ${escapeAttr(q.balance)} ${escapeAttr(q.currency || '')}`.trim() };
   }
   if (q && q.remainingTokens !== undefined && q.remainingTokens !== null) {
-    return { cls: 'is-live', text: `${isEn ? 'Left' : '余'} ${q.remainingTokens.toLocaleString()} tok` };
+    return { cls: 'is-live', text: `${isEn ? 'Left' : '余'} ${escapeAttr(Number(q.remainingTokens).toLocaleString())} tok` };
   }
   const used = (cred.usageLedger?.promptTokens || 0) + (cred.usageLedger?.completionTokens || 0);
   if (q?.valid) {
@@ -89,7 +89,7 @@ function formatQuotaPill(item, cred, lang) {
       cls: 'is-live',
       text: used > 0
         ? (isEn ? `Verified · ${used.toLocaleString()} tok` : `已验证 · 用 ${used.toLocaleString()} tok`)
-        : (isEn ? `Verified${q.modelCount ? ` (${q.modelCount} models)` : ''}` : `已验可用${q.modelCount ? ` (${q.modelCount} 模型)` : ''}`),
+        : (isEn ? `Verified${q.modelCount ? ` (${escapeAttr(q.modelCount)} models)` : ''}` : `已验可用${q.modelCount ? ` (${escapeAttr(q.modelCount)} 模型)` : ''}`),
     };
   }
   return { cls: 'is-live', text: isEn ? 'Key Saved Locally' : '已存本地 Key' };
@@ -174,13 +174,13 @@ export function createAtlasModules({
       `<span class="vault-stat-chip"><b>${t.vaultSessionTokensLabel}</b> ${summary.sessionTokens.toLocaleString()}</span>`,
     ];
     if (orCred?.quota?.balance !== undefined && orCred.quota.balance !== null) {
-      chips.push(`<span class="vault-stat-chip is-live">OpenRouter $${orCred.quota.balance}</span>`);
+      chips.push(`<span class="vault-stat-chip is-live">OpenRouter $${escapeAttr(orCred.quota.balance)}</span>`);
     }
     if (dsCred?.quota?.balance !== undefined && dsCred.quota.balance !== null) {
-      chips.push(`<span class="vault-stat-chip is-live">DeepSeek ¥${dsCred.quota.balance}</span>`);
+      chips.push(`<span class="vault-stat-chip is-live">DeepSeek ¥${escapeAttr(dsCred.quota.balance)}</span>`);
     }
     if (kmCred?.quota?.balance !== undefined && kmCred.quota.balance !== null) {
-      chips.push(`<span class="vault-stat-chip is-live">Kimi ¥${kmCred.quota.balance}</span>`);
+      chips.push(`<span class="vault-stat-chip is-live">Kimi ¥${escapeAttr(kmCred.quota.balance)}</span>`);
     }
 
     bar.innerHTML = `
@@ -280,8 +280,8 @@ export function createAtlasModules({
             ? `3h Server Sync Active · Last ${syncedLabel} · ${perksSyncState.freeModels.length} live :free models`
             : `后端 ${perksSyncState.intervalHours}h 定时巡检就绪 · 最近同步 ${syncedLabel} · 已核实 ${perksSyncState.freeModels.length} 个 :free 模型`)
           : (isEn
-            ? `Local Verified Catalog (Sync Standby · ${perksSyncState.error || 'Static'})`
-            : `已加载本地核验档（实时同步待机：${perksSyncState.error || 'Static'}）`);
+            ? `Local Verified Catalog (Sync Standby · ${escapeAttr(perksSyncState.error || 'Static')})`
+            : `已加载本地核验档（实时同步待机：${escapeAttr(perksSyncState.error || 'Static')}）`);
       syncBar.innerHTML = `
         <span class="perks-sync-status">${statusText}</span>
         <button type="button" class="mini-action-btn" id="perks-sync-btn" ${perksSyncState.loading ? 'disabled' : ''}>
@@ -328,7 +328,7 @@ export function createAtlasModules({
           </dl>
           ${liveModels.length > 0 ? `
             <div class="perk-free-pills">
-              ${liveModels.slice(0, 6).map((id) => `<span class="model-support-chip">${id}</span>`).join('')}
+              ${liveModels.slice(0, 6).map((id) => `<span class="model-support-chip">${escapeAttr(id)}</span>`).join('')}
             </div>
           ` : ''}
           ${perk.proofImage ? `
@@ -527,23 +527,23 @@ export function createAtlasModules({
     const ledger = cred.usageLedger || {};
     const lines = [];
     if (q.balance !== undefined && q.balance !== null) {
-      lines.push(`${isEn ? 'Balance' : '官方余额'}: <strong>${q.balance} ${q.currency || ''}</strong>`);
+      lines.push(`${isEn ? 'Balance' : '官方余额'}: <strong>${escapeAttr(q.balance)} ${escapeAttr(q.currency || '')}</strong>`);
     }
     if (q.remainingTokens !== undefined && q.remainingTokens !== null) {
-      lines.push(`${isEn ? 'Remaining Tokens' : '剩余 Token 包'}: <strong>${q.remainingTokens.toLocaleString()}</strong> / ${(q.totalTokens || 0).toLocaleString()}`);
+      lines.push(`${isEn ? 'Remaining Tokens' : '剩余 Token 包'}: <strong>${escapeAttr(Number(q.remainingTokens).toLocaleString())}</strong> / ${escapeAttr(Number(q.totalTokens || 0).toLocaleString())}`);
     }
     if (q.modelCount) {
-      lines.push(`${isEn ? 'Verified Models' : '可用模型数'}: <strong>${q.modelCount}</strong>`);
+      lines.push(`${isEn ? 'Verified Models' : '可用模型数'}: <strong>${escapeAttr(q.modelCount)}</strong>`);
     }
     if (q.note) {
       lines.push(`${isEn ? 'Status' : '接口状态'}: <code>${escapeAttr(q.note)}</code>`);
     }
     const totalTok = (ledger.promptTokens || 0) + (ledger.completionTokens || 0);
     if (ledger.requests || totalTok) {
-      lines.push(`${isEn ? 'Session Usage' : '本机计费统计'}: ${ledger.requests || 0} req · ${totalTok.toLocaleString()} tok`);
+      lines.push(`${isEn ? 'Session Usage' : '本机计费统计'}: ${escapeAttr(ledger.requests || 0)} req · ${escapeAttr(totalTok.toLocaleString())} tok`);
     }
     if (q.rateLimit?.remainingTokens !== null && q.rateLimit?.remainingTokens !== undefined) {
-      lines.push(`RateLimit Remaining: <code>${q.rateLimit.remainingTokens}</code> tok`);
+      lines.push(`RateLimit Remaining: <code>${escapeAttr(q.rateLimit.remainingTokens)}</code> tok`);
     }
     return lines.length > 0 ? `<div class="vault-drawer-status">${lines.join('<br />')}</div>` : '';
   }
@@ -676,7 +676,7 @@ export function createAtlasModules({
         <div class="tool-models-section" style="margin-top: 18px">
           <p class="section-label">LIVE :FREE MODELS</p>
           <div class="model-chip-list">
-            ${liveModels.map((mId) => `<span class="model-support-chip">${mId}</span>`).join('')}
+            ${liveModels.map((mId) => `<span class="model-support-chip">${escapeAttr(mId)}</span>`).join('')}
           </div>
         </div>
       ` : ''}
@@ -855,7 +855,9 @@ export function createAtlasModules({
     }
 
     if (event.target.closest('#vault-or-oauth-btn, [data-drawer-or-oauth]')) {
-      vault?.startOpenRouterOAuth();
+      vault?.startOpenRouterOAuth().catch((err) => {
+        window.alert(err?.message || 'OAuth PKCE requires localhost or HTTPS.');
+      });
       return;
     }
 
@@ -871,7 +873,7 @@ export function createAtlasModules({
       a.href = url;
       a.download = `harness-jack-vault-${new Date().toISOString().slice(0, 10)}.json`;
       a.click();
-      URL.revokeObjectURL(url);
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
       return;
     }
 
@@ -957,11 +959,19 @@ export function createAtlasModules({
 
   document.addEventListener('change', (event) => {
     if (event.target.id === 'vault-import-input' && vault) {
-      const file = event.target.files?.[0];
+      const inputEl = event.target;
+      const file = inputEl.files?.[0];
       if (!file) return;
-      file.text().then((txt) => {
-        vault.importVaultJson(txt);
-      }).catch(() => {});
+      file.text()
+        .then((txt) => {
+          vault.importVaultJson(txt);
+        })
+        .catch((err) => {
+          window.alert(err?.message || 'Invalid vault JSON file.');
+        })
+        .finally(() => {
+          inputEl.value = '';
+        });
     }
   });
 

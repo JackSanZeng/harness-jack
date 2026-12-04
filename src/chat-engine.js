@@ -1,16 +1,89 @@
+const ALLOWED_SVG_TAGS = new Set([
+  'svg', 'g', 'defs', 'lineargradient', 'radialgradient', 'stop',
+  'path', 'circle', 'ellipse', 'rect', 'line', 'polyline', 'polygon',
+  'text', 'tspan', 'title', 'desc', 'animate', 'animatetransform', 'animatemotion', 'mpath',
+]);
+
+function decodeBasicEntities(str) {
+  return String(str || '')
+    .replace(/&#(\d+);?/g, (_, dec) => String.fromCodePoint(Math.min(0x10ffff, Number(dec) || 0)))
+    .replace(/&#x([0-9a-f]+);?/gi, (_, hex) => String.fromCodePoint(Math.min(0x10ffff, parseInt(hex, 16) || 0)))
+    .replace(/&colon;/gi, ':')
+    .replace(/&tab;|&newline;/gi, '');
+}
+
+function hasUnsafeUriScheme(val) {
+  const normalized = decodeBasicEntities(val).replace(/[\u0000-\u0020]+/g, '').toLowerCase();
+  return /^(?:javascript|vbscript):/.test(normalized) || /^data:(?:text\/html|application\/)/.test(normalized);
+}
+
 export function sanitizeSvgMarkup(rawText) {
   if (!rawText || typeof rawText !== 'string') return null;
   const match = rawText.match(/<svg\b[\s\S]*?<\/svg>/i);
   if (!match) return null;
   let svg = match[0];
-  svg = svg
-    .replace(/<script\b[\s\S]*?<\/script>/gi, '')
-    .replace(/<script\b[^>]*\/>/gi, '')
-    .replace(/<foreignObject\b[\s\S]*?<\/foreignObject>/gi, '')
-    .replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
-    .replace(/href\s*=\s*(?:"\s*javascript:[^"]*"|'\s*javascript:[^']*')/gi, 'href="#"')
-    .replace(/xlink:href\s*=\s*(?:"\s*javascript:[^"]*"|'\s*javascript:[^']*')/gi, 'xlink:href="#"');
-  return svg;
+
+  // Defense-in-depth iterative neutralization (defeats nested tags & slash-separated attributes in Node & browsers)
+  let prev;
+  do {
+    prev = svg;
+    svg = svg
+      .replace(/<\s*(script|foreignobject|iframe|object|embed|style|set|use|handler|a)\b[^>]*>[\s\S]*?<\s*\/\s*\1\s*>/gi, '')
+      .replace(/<\s*(script|foreignobject|iframe|object|embed|style|set|use|handler|img|a)\b[^>]*\/?\s*>/gi, '')
+      .replace(/<\s*\/\s*(script|foreignobject|iframe|object|embed|style|set|use|handler|img|a)\s*>/gi, '')
+      .replace(/<\s*animate\b[^>]*attributeName\s*=\s*(?:"[^"]*(?:href|xlink:href|\bon)[^"]*"|'[^']*(?:href|xlink:href|\bon)[^']*'|[^\s>]*(?:href|xlink:href|\bon)[^\s>]*)[^>]*\/?>/gi, '')
+      .replace(/([\s/])on[a-z0-9_-]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s/>]+)/gi, '$1');
+  } while (svg !== prev);
+
+  // Strip any attribute values containing obfuscated or unquoted javascript:/vbscript:/data:text/html
+  svg = svg.replace(/\s([a-z0-9:_-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s/>]+))/gi, (full, attrName, dVal, sVal, uVal) => {
+    const lowerAttr = attrName.toLowerCase();
+    if (lowerAttr.startsWith('on')) return '';
+    const val = dVal ?? sVal ?? uVal ?? '';
+    if (hasUnsafeUriScheme(val)) return ` ${attrName}="#"`;
+    return full;
+  });
+
+  // Strict DOMParser allowlist walk when executing in browser DOM
+  if (typeof DOMParser !== 'undefined' && typeof XMLSerializer !== 'undefined') {
+    try {
+      const doc = new DOMParser().parseFromString(svg, 'image/svg+xml');
+      if (!doc || doc.querySelector('parsererror')) return null;
+      const root = doc.documentElement;
+      if (!root || root.tagName.toLowerCase() !== 'svg') return null;
+
+      const cleanNode = (el) => {
+        const tag = el.tagName.toLowerCase();
+        if (!ALLOWED_SVG_TAGS.has(tag)) {
+          el.remove();
+          return;
+        }
+        for (const attr of [...el.attributes]) {
+          const name = attr.name.toLowerCase();
+          if (name.startsWith('on') || hasUnsafeUriScheme(attr.value)) {
+            el.removeAttribute(attr.name);
+            continue;
+          }
+          if (tag.startsWith('animate') && name === 'attributename') {
+            const targetAttr = attr.value.trim().toLowerCase();
+            if (targetAttr.includes('href') || targetAttr.startsWith('on')) {
+              el.remove();
+              return;
+            }
+          }
+        }
+        for (const child of [...el.children]) {
+          cleanNode(child);
+        }
+      };
+      cleanNode(root);
+      svg = new XMLSerializer().serializeToString(root);
+    } catch {
+      return null;
+    }
+  }
+
+  return /<svg\b[\s\S]*<\/svg>$/i.test(svg.trim()) ? svg.trim() : null;
 }
 
 export async function parseSseEventStream(readableStream, onEvent) {
@@ -40,12 +113,15 @@ export async function parseSseEventStream(readableStream, onEvent) {
 
   while (true) {
     const { value, done } = await reader.read();
-    if (done) break;
+    if (done) {
+      buffer += decoder.decode();
+      break;
+    }
     buffer += decoder.decode(value, { stream: true });
-    let sepIdx;
-    while ((sepIdx = buffer.indexOf('\n\n')) !== -1) {
-      const block = buffer.slice(0, sepIdx);
-      buffer = buffer.slice(sepIdx + 2);
+    let match;
+    while ((match = buffer.match(/\r?\n\r?\n/))) {
+      const block = buffer.slice(0, match.index);
+      buffer = buffer.slice(match.index + match[0].length);
       dispatchBlock(block);
     }
   }
@@ -182,6 +258,7 @@ export async function runLiveChatStream({
   onRateLimit,
   onDone,
   onError,
+  onAbort,
 }) {
   try {
     const res = await fetchImpl('/api/chat', {
@@ -216,9 +293,16 @@ export async function runLiveChatStream({
         finalUsage = data?.usage || finalUsage;
       }
     });
+    if (signal?.aborted) {
+      onAbort?.();
+      return;
+    }
     onDone?.({ usage: finalUsage, simulated: false });
   } catch (err) {
-    if (err?.name === 'AbortError') return;
+    if (err?.name === 'AbortError' || signal?.aborted) {
+      onAbort?.();
+      return;
+    }
     onError?.(err?.message || 'Network error');
   }
 }

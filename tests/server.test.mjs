@@ -150,6 +150,130 @@ test('server handles health, SSRF/key validation, error scrubbing, OAuth exchang
       body: 'a'.repeat(1_050_000),
     });
     assert.equal(big.status, 413);
+
+    // 8. Malformed JSON -> 400, prototype lookup -> 400, static traversal -> 403
+    const badJson = await fetch(`${srv.baseUrl}/api/quota`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Provider-Key': 'sk-valid' },
+      body: '{invalid-json',
+    });
+    assert.equal(badJson.status, 400);
+
+    const protoLookup = await fetch(`${srv.baseUrl}/api/quota`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Provider-Key': 'sk-valid' },
+      body: JSON.stringify({ providerId: 'toString' }),
+    });
+    assert.equal(protoLookup.status, 400);
+
+    const traversalStatus = await new Promise((resolve, reject) => {
+      const url = new URL(srv.baseUrl);
+      const req = http.request({ hostname: url.hostname, port: url.port, path: '/%2e%2e/package.json', method: 'GET' }, (r) => {
+        r.resume();
+        resolve(r.statusCode);
+      });
+      req.on('error', reject);
+      req.end();
+    });
+    assert.equal(traversalStatus, 403);
+
+    // 9. Malformed URL -> 400 without crashing server
+    const malformedStatus = await new Promise((resolve, reject) => {
+      const url = new URL(srv.baseUrl);
+      const req = http.request({ hostname: url.hostname, port: url.port, path: '//', method: 'GET' }, (r) => {
+        r.resume();
+        resolve(r.statusCode);
+      });
+      req.on('error', reject);
+      req.end();
+    });
+    assert.equal(malformedStatus, 400);
+
+    // 10. Rate limit triggers 429 cleanly after exceeding rateLimitMax (12)
+    let got429 = false;
+    for (let i = 0; i < 6; i += 1) {
+      const r = await fetch(`${srv.baseUrl}/api/perks`);
+      if (r.status === 429) {
+        got429 = true;
+        break;
+      }
+    }
+    assert.equal(got429, true);
+  } finally {
+    await srv.close();
+  }
+});
+
+test('server accurately sums Anthropic usage across events and propagates res close aborts', async () => {
+  let upstreamAborted = false;
+  const mockFetch = async (url, init) => {
+    if (url === 'https://api.anthropic.com/v1/messages') {
+      const body = JSON.parse(init.body);
+      if (body.model === 'abort-test') {
+        return new Response(new ReadableStream({
+          start(controller) {
+            const encoder = new TextEncoder();
+            controller.enqueue(encoder.encode('event: content_block_delta\ndata: {"type":"content_block_delta","delta":{"type":"text_delta","text":"first"}}\n\n'));
+            init.signal?.addEventListener('abort', () => {
+              upstreamAborted = true;
+              try { controller.close(); } catch {}
+            });
+          },
+          cancel() {
+            upstreamAborted = true;
+          },
+        }), { status: 200, headers: { 'content-type': 'text/event-stream' } });
+      }
+      const sse = [
+        'event: message_start\ndata: {"type":"message_start","message":{"usage":{"input_tokens":10,"output_tokens":1}}}\n\n',
+        'event: content_block_delta\ndata: {"type":"content_block_delta","delta":{"type":"text_delta","text":"Claude OK"}}\n\n',
+        'event: message_delta\ndata: {"type":"message_delta","usage":{"output_tokens":25}}\n\n',
+        'event: message_stop\ndata: {"type":"message_stop"}',
+      ].join('');
+      return new Response(sse, { status: 200, headers: { 'content-type': 'text/event-stream' } });
+    }
+    return new Response('{}', { status: 404 });
+  };
+
+  const srv = await startServer({
+    distDir: path.resolve('dist'),
+    fetchImpl: mockFetch,
+    enableBackgroundSync: false,
+  });
+
+  try {
+    // 1. Anthropic input_tokens + output_tokens summation + non-newline EOF chunk flush
+    const res = await fetch(`${srv.baseUrl}/api/chat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Provider-Key': 'sk-ant-key' },
+      body: JSON.stringify({
+        providerId: 'claude',
+        model: 'claude-sonnet-4-20250514',
+        messages: [{ role: 'user', content: 'hi' }],
+      }),
+    });
+    const text = await res.text();
+    assert.ok(text.includes('Claude OK'));
+    assert.ok(text.includes('"promptTokens":10,"completionTokens":25,"totalTokens":35'));
+
+    // 2. Client closing response aborts upstream SSE fetch
+    const clientCtrl = new AbortController();
+    const pendingRes = await fetch(`${srv.baseUrl}/api/chat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Provider-Key': 'sk-ant-key' },
+      signal: clientCtrl.signal,
+      body: JSON.stringify({
+        providerId: 'claude',
+        model: 'abort-test',
+        messages: [{ role: 'user', content: 'hang' }],
+      }),
+    });
+    const reader = pendingRes.body.getReader();
+    await reader.read();
+    clientCtrl.abort();
+    await reader.cancel().catch(() => {});
+    await new Promise((r) => setTimeout(r, 80));
+    assert.equal(upstreamAborted, true);
   } finally {
     await srv.close();
   }

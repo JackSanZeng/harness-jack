@@ -114,3 +114,57 @@ test('runLiveChatStream streams /api/chat SSE and forwards usage + rateLimit cal
   assert.equal(capturedUsage.totalTokens, 22);
   assert.equal(capturedRl.requestsRemaining, 18);
 });
+
+test('sanitizeSvgMarkup blocks slash-attrs, nested tags, entities, animate-href, and HTML breakouts', () => {
+  const nasty = [
+    '<svg/onload=alert(1)>',
+    '<sc<script></script>ript>alert(2)</script >',
+    '<foreignObject><div>evil</div></foreignObject>',
+    '<img/src=x/onerror=alert(3)>',
+    '<a href="&#106;avascript:alert(4)"><text>click</text></a>',
+    '<animate attributeName="href" values="javascript:alert(5)" />',
+    '<circle cx="10" cy="10" r="5" fill="#1a4b5c"/>',
+    '</svg>',
+  ].join('');
+  const clean = sanitizeSvgMarkup(nasty);
+  assert.ok(clean && clean.startsWith('<svg') && clean.endsWith('</svg>'));
+  assert.ok(!clean.toLowerCase().includes('onload'));
+  assert.ok(!clean.toLowerCase().includes('onerror'));
+  assert.ok(!clean.toLowerCase().includes('<script'));
+  assert.ok(!clean.toLowerCase().includes('foreignobject'));
+  assert.ok(!clean.toLowerCase().includes('javascript:'));
+  assert.ok(!clean.toLowerCase().includes('attributename="href"'));
+  assert.ok(clean.includes('<circle'));
+});
+
+test('parseSseEventStream supports CRLF frames and runLiveChatStream invokes onAbort cleanly', async () => {
+  const encoder = new TextEncoder();
+  const stream = new ReadableStream({
+    start(c) {
+      c.enqueue(encoder.encode('event: delta\r\ndata: {"text":"CRLF"}\r\n\r\nevent: done\r\ndata: {}\r\n\r\n'));
+      c.close();
+    },
+  });
+  const evts = [];
+  await parseSseEventStream(stream, (e) => evts.push(e));
+  assert.equal(evts[0].data.text, 'CRLF');
+
+  const ctrl = new AbortController();
+  let aborted = false;
+  let errored = false;
+  await runLiveChatStream({
+    providerId: 'openai',
+    apiKey: 'sk-live',
+    model: 'gpt-4.1',
+    messages: [{ role: 'user', content: 'hi' }],
+    signal: ctrl.signal,
+    fetchImpl: async () => {
+      ctrl.abort();
+      throw Object.assign(new Error('aborted'), { name: 'AbortError' });
+    },
+    onAbort: () => { aborted = true; },
+    onError: () => { errored = true; },
+  });
+  assert.equal(aborted, true);
+  assert.equal(errored, false);
+});

@@ -11,8 +11,13 @@ function escapeHtml(text) {
     .replace(/"/g, '&quot;');
 }
 
-function formatMessageText(text) {
-  return escapeHtml(text).replace(/\n/g, '<br />');
+function estimateTokens(text) {
+  return Math.max(1, Math.ceil(String(text || '').length * 0.45));
+}
+
+function buildSandboxSvgSrcdoc(svgMarkup) {
+  const htmlDoc = `<!doctype html><html><body style="margin:0;padding:8px;display:flex;justify-content:center;align-items:center;background:transparent;overflow:hidden;">${svgMarkup}</body></html>`;
+  return escapeHtml(htmlDoc);
 }
 
 function buildModelOptions() {
@@ -41,10 +46,14 @@ function buildModelOptions() {
   return opts;
 }
 
+function formatMessageText(text) {
+  return escapeHtml(text).replace(/\n/g, '<br />');
+}
+
 export function createChatWorkbench({ vault, onOpenConnectModal, onNavigateModels } = {}) {
   const host = document.querySelector('#chat-workbench');
   if (!host) {
-    return { openWith() {} };
+    return { openWith() {}, abortActiveStreams() {} };
   }
 
   const options = buildModelOptions();
@@ -58,8 +67,10 @@ export function createChatWorkbench({ vault, onOpenConnectModal, onNavigateModel
   let threads = { A: [], B: [] };
   let isStreaming = false;
   let activeControllers = [];
+  let runEpoch = 0;
 
   function abortActiveStreams() {
+    runEpoch += 1;
     activeControllers.forEach((c) => {
       try { c.abort(); } catch {}
     });
@@ -70,7 +81,8 @@ export function createChatWorkbench({ vault, onOpenConnectModal, onNavigateModel
   function resolveSlotConfig(slot) {
     const meta = options.find((o) => o.key === slot.key) || options[0];
     const cred = meta.providerId ? vault.getCredential(meta.providerId) : null;
-    const chosenModel = (slot.customModel || cred?.customModel || meta.defaultModel || '').trim();
+    const credCustom = meta.key === 'openrouter' || meta.familyId !== 'grok-4' ? cred?.customModel : '';
+    const chosenModel = (slot.customModel || credCustom || meta.defaultModel || '').trim();
     const hasKey = Boolean(cred?.apiKey) && meta.supportsLive;
     return { meta, cred, chosenModel, hasKey };
   }
@@ -108,17 +120,17 @@ export function createChatWorkbench({ vault, onOpenConnectModal, onNavigateModel
       ? `
         <div class="chat-empty-pane">
           <p>${isEn
-            ? `Ready to test ${title} (${chosenModel}). Type below or pick a quick sample prompt on the left.`
-            : `已选 ${title}（${chosenModel}）。在下方输入对话，或点击左侧「快捷样例」发起测试。`}</p>
+            ? `Ready to test ${escapeHtml(title)} (${escapeHtml(chosenModel)}). Type below or pick a quick sample prompt on the left.`
+            : `已选 ${escapeHtml(title)}（${escapeHtml(chosenModel)}）。在下方输入对话，或点击左侧「快捷样例」发起测试。`}</p>
         </div>
       `
       : list.map((msg, idx) => {
         const isAssistant = msg.role === 'assistant';
         const svgMarkup = isAssistant && !msg.error ? sanitizeSvgMarkup(msg.content) : null;
         return `
-          <div class="chat-msg is-${msg.role} ${msg.error ? 'is-error' : ''}">
+          <div class="chat-msg is-${msg.role} ${msg.error ? 'is-error' : ''}" data-msg-index="${idx}">
             <div class="chat-msg-head">
-              <strong>${msg.role === 'user' ? (isEn ? 'YOU' : '你') : msg.modelLabel}</strong>
+              <strong>${msg.role === 'user' ? (isEn ? 'YOU' : '你') : escapeHtml(msg.modelLabel)}</strong>
               ${msg.streaming ? `<span class="trace-live-dot"></span>` : ''}
             </div>
             <div class="chat-msg-body">${formatMessageText(msg.content || (msg.streaming ? '…' : ''))}</div>
@@ -129,7 +141,7 @@ export function createChatWorkbench({ vault, onOpenConnectModal, onNavigateModel
                     ${msg.showSvg ? t.chatSvgHideBtn : t.chatSvgPreviewBtn}
                   </button>
                 </div>
-                ${msg.showSvg ? `<div class="chat-svg-canvas">${svgMarkup}</div>` : ''}
+                ${msg.showSvg ? `<div class="chat-svg-canvas"><iframe class="chat-svg-frame" sandbox="" referrerpolicy="no-referrer" srcdoc="${buildSandboxSvgSrcdoc(svgMarkup)}" title="SVG Preview"></iframe></div>` : ''}
               </div>
             ` : ''}
             ${isAssistant ? renderTelemetry(msg) : ''}
@@ -141,8 +153,8 @@ export function createChatWorkbench({ vault, onOpenConnectModal, onNavigateModel
       <div class="chat-pane" data-pane="${paneId}">
         <div class="chat-pane-head">
           <div>
-            <strong>${paneId === 'A' ? (mode === 'compare' ? 'MODEL A · ' : '') : 'MODEL B · '}${title}</strong>
-            <small>${chosenModel}</small>
+            <strong>${paneId === 'A' ? (mode === 'compare' ? 'MODEL A · ' : '') : 'MODEL B · '}${escapeHtml(title)}</strong>
+            <small>${escapeHtml(chosenModel)}</small>
           </div>
           <div class="chat-pane-actions">
             ${statusBadge}
@@ -275,7 +287,19 @@ export function createChatWorkbench({ vault, onOpenConnectModal, onNavigateModel
     if (box) box.scrollTop = box.scrollHeight;
   }
 
-  async function runSinglePane(paneId, slot, promptText, controller) {
+  function patchStreamingDelta(paneId, msgIndex, msgObj) {
+    const paneEl = host.querySelector(`[data-pane="${paneId}"]`);
+    const bodyEl = paneEl?.querySelector(`[data-msg-index="${msgIndex}"] .chat-msg-body`);
+    if (!bodyEl) {
+      updatePaneDom(paneId);
+      return;
+    }
+    bodyEl.innerHTML = formatMessageText(msgObj.content || '…');
+    const box = paneEl.querySelector(`#chat-messages-${paneId}`);
+    if (box) box.scrollTop = box.scrollHeight;
+  }
+
+  async function runSinglePane(paneId, slot, promptText, controller, epoch) {
     const { meta, cred, chosenModel, hasKey } = resolveSlotConfig(slot);
     const useLive = mode !== 'sim' && hasKey;
 
@@ -300,7 +324,7 @@ export function createChatWorkbench({ vault, onOpenConnectModal, onNavigateModel
       error: false,
       telemetry: null,
     };
-    threads[paneId].push(assistantMsg);
+    const msgIndex = threads[paneId].push(assistantMsg) - 1;
     updatePaneDom(paneId);
 
     const startedAt = performance.now();
@@ -310,18 +334,33 @@ export function createChatWorkbench({ vault, onOpenConnectModal, onNavigateModel
     const finalize = (extra = {}) => {
       assistantMsg.streaming = false;
       const elapsedMs = Math.round(performance.now() - startedAt);
+      const usage = extra.usage || assistantMsg.telemetry?.usage || (useLive
+        ? {
+            promptTokens: estimateTokens(promptText),
+            completionTokens: estimateTokens(assistantMsg.content),
+            totalTokens: estimateTokens(promptText) + estimateTokens(assistantMsg.content),
+          }
+        : null);
       assistantMsg.telemetry = {
         ttftMs: ttftMs ?? elapsedMs,
         elapsedMs,
-        usage: extra.usage || assistantMsg.telemetry?.usage || null,
+        usage,
         simulated: Boolean(extra.simulated),
       };
-      if (useLive && meta.providerId && (extra.usage || lastRateLimit)) {
+      if (useLive && meta.providerId) {
         vault.recordChatUsage(meta.providerId, {
-          promptTokens: extra.usage?.promptTokens || 0,
-          completionTokens: extra.usage?.completionTokens || 0,
+          promptTokens: usage?.promptTokens || 0,
+          completionTokens: usage?.completionTokens || 0,
           rateLimit: lastRateLimit,
         });
+      }
+      if (epoch === runEpoch) updatePaneDom(paneId);
+    };
+
+    const handleAbort = () => {
+      assistantMsg.streaming = false;
+      if (!assistantMsg.content.endsWith('[已中止]')) {
+        assistantMsg.content += assistantMsg.content ? '\n[已中止]' : '[已中止]';
       }
       updatePaneDom(paneId);
     };
@@ -333,19 +372,16 @@ export function createChatWorkbench({ vault, onOpenConnectModal, onNavigateModel
         prompt: promptText,
         signal: controller.signal,
         onDelta: (chunk) => {
+          if (epoch !== runEpoch) return;
           if (ttftMs === undefined) ttftMs = Math.round(performance.now() - startedAt);
           assistantMsg.content += chunk;
-          updatePaneDom(paneId);
+          patchStreamingDelta(paneId, msgIndex, assistantMsg);
         },
         onUsage: (u) => {
           assistantMsg.telemetry = { ...assistantMsg.telemetry, usage: u, simulated: true };
         },
         onDone: ({ usage }) => finalize({ usage, simulated: true }),
-        onAbort: () => {
-          assistantMsg.streaming = false;
-          assistantMsg.content += '\n[已中止]';
-          updatePaneDom(paneId);
-        },
+        onAbort: handleAbort,
       });
       return;
     }
@@ -359,9 +395,10 @@ export function createChatWorkbench({ vault, onOpenConnectModal, onNavigateModel
       temperature,
       signal: controller.signal,
       onDelta: (chunk) => {
+        if (epoch !== runEpoch) return;
         if (ttftMs === undefined) ttftMs = Math.round(performance.now() - startedAt);
         assistantMsg.content += chunk;
-        updatePaneDom(paneId);
+        patchStreamingDelta(paneId, msgIndex, assistantMsg);
       },
       onRateLimit: (rl) => {
         lastRateLimit = rl;
@@ -373,8 +410,9 @@ export function createChatWorkbench({ vault, onOpenConnectModal, onNavigateModel
         assistantMsg.error = true;
         assistantMsg.streaming = false;
         assistantMsg.content = `Error: ${msg}`;
-        updatePaneDom(paneId);
+        if (epoch === runEpoch) updatePaneDom(paneId);
       },
+      onAbort: handleAbort,
       onDone: ({ usage }) => {
         if (!assistantMsg.error) finalize({ usage, simulated: false });
       },
@@ -387,23 +425,27 @@ export function createChatWorkbench({ vault, onOpenConnectModal, onNavigateModel
     if (!text || isStreaming) return;
     input.value = '';
     abortActiveStreams();
+    const myEpoch = runEpoch;
     isStreaming = true;
     render();
-    if (input) host.querySelector('#chat-prompt-input').value = '';
+    const freshInput = host.querySelector('#chat-prompt-input');
+    if (freshInput) freshInput.value = '';
 
     const ctrlA = new AbortController();
     activeControllers = [ctrlA];
-    const tasks = [runSinglePane('A', slotA, text, ctrlA)];
+    const tasks = [runSinglePane('A', slotA, text, ctrlA, myEpoch)];
     if (mode === 'compare') {
       const ctrlB = new AbortController();
       activeControllers.push(ctrlB);
-      tasks.push(runSinglePane('B', slotB, text, ctrlB));
+      tasks.push(runSinglePane('B', slotB, text, ctrlB, myEpoch));
     }
 
     await Promise.allSettled(tasks);
-    isStreaming = false;
-    activeControllers = [];
-    render();
+    if (myEpoch === runEpoch) {
+      isStreaming = false;
+      activeControllers = [];
+      render();
+    }
   }
 
   host.addEventListener('click', (event) => {
@@ -466,6 +508,7 @@ export function createChatWorkbench({ vault, onOpenConnectModal, onNavigateModel
   host.addEventListener('change', (event) => {
     const selectEl = event.target.closest('[data-slot-select]');
     if (selectEl) {
+      abortActiveStreams();
       const pane = selectEl.dataset.slotSelect;
       if (pane === 'A') slotA = { key: selectEl.value, customModel: '' };
       else slotB = { key: selectEl.value, customModel: '' };
