@@ -1,6 +1,8 @@
+import { minimaxVideoSamples } from './minimax-video-samples.js';
+
 export const benchmarkTypeFilters = {
-  zh: { all: '全部', casual: '小白测试', official: '专业实测' },
-  en: { all: 'All', casual: 'Beginner Tests', official: 'Pro Benchmarks' },
+  zh: { all: '全部', sample: '官方样例', casual: '小白测试', official: '专业实测' },
+  en: { all: 'All', sample: 'Official Samples', casual: 'Beginner Tests', official: 'Pro Benchmarks' },
 };
 
 export const benchmarkScenarioFilters = {
@@ -445,4 +447,5 @@ export const benchmarks = [
     pitfall: '要么盯一分钟就退出不管了，要么修不好时反复强推几十个垃圾提交刷屏仓库。',
     pitfallEn: 'Either exits immediately after one check or spams dozens of broken commits in an infinite loop.',
   },
+  ...minimaxVideoSamples,
 ];

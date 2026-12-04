@@ -5,6 +5,7 @@ import {
   ProviderValidationError,
   resolveProviderConfig,
   fetchProviderQuota,
+  fetchProviderModels,
   buildUpstreamChatRequest,
   normalizeGenerationParams,
   extractRateLimitHeaders,
@@ -35,6 +36,31 @@ test('resolves dual-region official endpoints cleanly for cn, intl, go and zen',
   assert.equal(resolveProviderConfig('opencode', 'go').baseUrl, 'https://opencode.ai/inference/go/openai/v1');
   assert.equal(resolveProviderConfig('opencode', 'zen').baseUrl, 'https://opencode.ai/inference/openai/v1');
   assert.equal(resolveProviderConfig('opencode').region, 'go');
+});
+
+test('fetches platform model IDs from official /models endpoints', async () => {
+  const openAiFetch = async (url, init) => {
+    assert.equal(url, 'https://api.openai.com/v1/models');
+    assert.equal(init.headers.Authorization, 'Bearer sk-oa-test');
+    return new Response(JSON.stringify({ data: [{ id: 'gpt-4.1' }, { id: 'o4-mini' }, { id: 'gpt-4.1' }] }), { status: 200 });
+  };
+  const openAi = await fetchProviderModels({ providerId: 'openai', apiKey: 'sk-oa-test', fetchImpl: openAiFetch });
+  assert.equal(openAi.ok, true);
+  assert.deepEqual(openAi.models, ['gpt-4.1', 'o4-mini']);
+
+  const geminiFetch = async (url) => {
+    assert.equal(url, 'https://generativelanguage.googleapis.com/v1beta/models');
+    return new Response(JSON.stringify({ models: [{ name: 'models/gemini-2.5-flash' }, { name: 'models/gemini-2.5-pro' }] }), { status: 200 });
+  };
+  const gemini = await fetchProviderModels({ providerId: 'gemini', apiKey: 'AIza-test', fetchImpl: geminiFetch });
+  assert.deepEqual(gemini.models, ['gemini-2.5-flash', 'gemini-2.5-pro']);
+
+  const zenFetch = async (url) => {
+    assert.equal(url, 'https://opencode.ai/inference/v1/models');
+    return new Response(JSON.stringify({ data: [{ id: 'kimi-k3' }, { id: 'glm-5.3' }] }), { status: 200 });
+  };
+  const zen = await fetchProviderModels({ providerId: 'opencode', region: 'zen', apiKey: 'oc_sk_test', fetchImpl: zenFetch });
+  assert.deepEqual(zen.models, ['glm-5.3', 'kimi-k3']);
 });
 
 test('normalizes balance endpoints with breakdown and key limits', async () => {
@@ -130,7 +156,7 @@ test('keeps zero balances instead of dropping them', async () => {
   assert.equal(res.valid, true);
 });
 
-test('treats MiniMax usage_count fields as remaining and exposes 5h + weekly windows', async () => {
+test('treats MiniMax usage_count as used and exposes 5h + weekly windows', async () => {
   const mockFetch = async (url) => {
     if (url === 'https://api.minimax.io/v1/token_plan/remains') {
       return new Response(JSON.stringify({
@@ -141,6 +167,7 @@ test('treats MiniMax usage_count fields as remaining and exposes 5h + weekly win
           current_weekly_total_count: 35000000,
           current_weekly_usage_count: 8420000,
           current_weekly_reset_time: '2026-12-07T00:00:00+08:00',
+          reset_card_count: 3,
           model_remains: [
             { model_name: 'general', current_interval_total_count: 2000000, current_interval_usage_count: 150000 },
             { model_name: 'MiniMax-M4', current_interval_total_count: 500000, current_interval_usage_count: 400000 },
@@ -153,19 +180,24 @@ test('treats MiniMax usage_count fields as remaining and exposes 5h + weekly win
 
   const res = await fetchProviderQuota({ providerId: 'minimax', region: 'intl', apiKey: 'sk-mm', fetchImpl: mockFetch });
   assert.equal(res.mode, 'token_plan');
-  assert.equal(res.remainingTokens, 150000);
+  // usage_count now means USED tokens; remaining = total - used
+  assert.equal(res.remainingTokens, 1850000);
   assert.equal(res.totalTokens, 2000000);
   assert.equal(res.windows.length, 2);
   const [rolling, weekly] = res.windows;
   assert.equal(rolling.kind, 'rolling');
   assert.equal(rolling.total, 2000000);
-  assert.equal(rolling.remaining, 150000);
-  assert.equal(rolling.used, 1850000);
+  assert.equal(rolling.remaining, 1850000);
+  assert.equal(rolling.used, 150000);
   assert.ok(rolling.resetsAt > 0);
   assert.equal(weekly.kind, 'weekly');
   assert.equal(weekly.total, 35000000);
-  assert.equal(weekly.remaining, 8420000);
-  assert.equal(weekly.used, 26580000);
+  assert.equal(weekly.remaining, 26580000);
+  assert.equal(weekly.used, 8420000);
+  assert.equal(weekly.percent, 24.1);
+  assert.equal(res.resetCards, 3);
+  assert.equal(rolling.resetCards, 3);
+  assert.equal(weekly.resetCards, 3);
   assert.deepEqual(res.breakdown.map((b) => b.label), ['general', 'MiniMax-M4']);
   assert.ok(res.consoleUrl.includes('minimax'));
 });

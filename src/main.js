@@ -252,7 +252,6 @@ function applyStaticUiLanguage() {
   document.querySelector('[data-section="ecosystem"]').textContent = t.navEcosystem;
   document.querySelector('[data-section="papers"]').textContent = t.navPapers;
   document.querySelector('[data-section="perks"]').textContent = t.navPerks;
-  document.querySelector('[data-section="chat"]').textContent = t.navChat;
   document.querySelector('#reset-camera-label').textContent = t.resetCameraLabel;
 
   updateThemeButtonLabel();
@@ -334,8 +333,9 @@ function showSection(section) {
   if (!isParadigms) resetCameraBtn.hidden = true;
   document.querySelector('#scene').setAttribute('aria-hidden', String(!isParadigms));
 
+  const activeNavSection = section === 'chat' ? 'models' : section;
   sectionButtons.forEach((button) => {
-    const active = button.dataset.section === section;
+    const active = button.dataset.section === activeNavSection;
     button.classList.toggle('active', active);
     button.setAttribute('aria-pressed', String(active));
   });
@@ -379,6 +379,8 @@ document.querySelector('#close-help').addEventListener('click', closeHelp);
 helpModal.addEventListener('click', (event) => {
   if (event.target === helpModal) closeHelp();
 });
+
+
 detailContent.addEventListener('click', (event) => {
   const tabBtn = event.target.closest('[data-detail-tab]');
   if (tabBtn && selectedIndex >= 0) {

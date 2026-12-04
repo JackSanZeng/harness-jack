@@ -57,7 +57,10 @@ function formatWindow(window, lang) {
 
   const reset = formatReset(window.resetsAt);
   const status = window.status === 'rate-limited' ? (isEn ? ' · rate-limited' : ' · 已限流') : '';
-  return `${label}: ${value || (isEn ? 'Unavailable' : '暂无数据')}${reset ? ` · ${reset} ${isEn ? 'reset' : '重置'}` : ''}${status}`;
+  const resetCards = window.resetCards !== null && window.resetCards !== undefined
+    ? ` · ${isEn ? 'Resets' : '重置卡'} ${formatNumber(window.resetCards, 0)}`
+    : '';
+  return `${label}: ${value || (isEn ? 'Unavailable' : '暂无数据')}${reset ? ` · ${reset} ${isEn ? 'reset' : '重置'}` : ''}${status}${resetCards}`;
 }
 
 function breakdownLabel(key, label, lang) {

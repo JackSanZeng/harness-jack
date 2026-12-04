@@ -47,6 +47,9 @@ test('server handles health, SSRF/key validation, error scrubbing, OAuth exchang
     if (url === 'https://api.deepseek.com/user/balance') {
       return new Response(JSON.stringify({ error: { message: `Invalid key ${secretKey}` } }), { status: 401 });
     }
+    if (url === 'https://api.openai.com/v1/models') {
+      return new Response(JSON.stringify({ data: [{ id: 'gpt-4.1' }, { id: 'o4-mini' }] }), { status: 200 });
+    }
     if (url === 'https://api.openai.com/v1/chat/completions') {
       const sse = [
         'data: {"choices":[{"delta":{"content":"Hello "}}]}\n\n',
@@ -107,6 +110,17 @@ test('server handles health, SSRF/key validation, error scrubbing, OAuth exchang
     const scrubbedJson = await scrubbed.json();
     assert.equal(scrubbedJson.valid, false);
     assert.ok(!scrubbedJson.note.includes(secretKey), 'secretKey must never leak in error note');
+
+    // 3b. /api/models returns the live platform catalog
+    const modelsRes = await fetch(`${srv.baseUrl}/api/models`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Provider-Key': 'sk-test' },
+      body: JSON.stringify({ providerId: 'openai' }),
+    });
+    const modelsJson = await modelsRes.json();
+    assert.equal(modelsRes.status, 200);
+    assert.equal(modelsJson.ok, true);
+    assert.deepEqual(modelsJson.models, ['gpt-4.1', 'o4-mini']);
 
     // 4. OpenRouter OAuth exchange
     const oauth = await fetch(`${srv.baseUrl}/api/oauth/openrouter/exchange`, {

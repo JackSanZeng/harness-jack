@@ -10,7 +10,7 @@ test('keeps zero balances and formats rolling, weekly, and monthly windows', () 
     currency: 'CNY',
     windowQuota: 'api',
     windows: [
-      { kind: 'rolling', total: 2000000, used: 1850000, remaining: 150000, unit: 'token', resetsAt: '2026-12-04T15:00:00+08:00' },
+      { kind: 'rolling', total: 2000000, used: 1850000, remaining: 150000, unit: 'token', resetsAt: '2026-12-04T15:00:00+08:00', resetCards: 2 },
       { kind: 'weekly', total: 35000000, used: 26580000, remaining: 8420000, unit: 'token' },
       { kind: 'monthly', percent: 50, unit: 'percent', resetsAt: '2026-12-31T00:00:00Z' },
     ],
@@ -23,6 +23,7 @@ test('keeps zero balances and formats rolling, weekly, and monthly windows', () 
   const lines = buildQuotaLines(quota, 'zh');
   assert.equal(lines[0], '官方余额: 0 CNY');
   assert.ok(lines.some((line) => line.startsWith('5h 窗口: 余 150,000 / 2,000,000 tok')));
+  assert.ok(lines.some((line) => line.includes('重置卡 2')));
   assert.ok(lines.some((line) => line.startsWith('周限: 余 8,420,000 / 35,000,000 tok')));
   assert.ok(lines.some((line) => line.startsWith('月限: 50% 已用')));
   assert.ok(lines.includes('套餐: PRO'));
@@ -71,6 +72,8 @@ test('marks unavailable weekly/monthly and video quota as console-only', () => {
 
 test('model catalog exposes proxy/direct filters and OpenCode/OpenRouter cards', () => {
   assert.equal(modelCategories.zh.proxy, '模型代理');
+  assert.equal(modelCategories.zh.quota, '已配置额度');
+  assert.equal(modelCategories.en.quota, 'Configured');
   assert.equal(modelCategories.en.direct, 'Direct Vendors');
   assert.ok(modelFamilies.some((m) => m.id === 'opencode' && m.providerId === 'opencode' && m.accessType === 'proxy'));
   assert.ok(modelFamilies.some((m) => m.id === 'openrouter' && m.providerId === 'openrouter' && m.accessType === 'proxy'));

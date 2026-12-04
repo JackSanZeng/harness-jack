@@ -1,6 +1,6 @@
 export const modelCategories = {
-  zh: { all: '全部', proxy: '模型代理', direct: '厂商直连', global: '海外前沿', china: '国产旗舰', open: '开源权重' },
-  en: { all: 'All', proxy: 'Model Proxies', direct: 'Direct Vendors', global: 'Global Frontier', china: 'China Flagships', open: 'Open Weights' },
+  zh: { all: '全部', proxy: '模型代理', direct: '厂商直连', quota: '已配置额度', global: '海外前沿', china: '国产旗舰', open: '开源权重' },
+  en: { all: 'All', proxy: 'Model Proxies', direct: 'Direct Vendors', quota: 'Configured', global: 'Global Frontier', china: 'China Flagships', open: 'Open Weights' },
 };
 
 export const modelFamilies = [

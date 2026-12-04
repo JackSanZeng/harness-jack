@@ -26,6 +26,34 @@ class SceneAOPass extends GTAOPass {
   }
 }
 
+// Guards the bloom chain: clamps HDR peaks and neutralises NaN/Inf before the blur mips.
+const ClampShader = {
+  name: 'SceneClampShader',
+  uniforms: {
+    tDiffuse: { value: null },
+    uMax: { value: 6 },
+  },
+  vertexShader: `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }
+  `,
+  fragmentShader: `
+    uniform sampler2D tDiffuse;
+    uniform float uMax;
+    varying vec2 vUv;
+
+    void main() {
+      vec4 base = texture2D(tDiffuse, vUv);
+      vec3 col = base.rgb;
+      if (any(isnan(col)) || any(isinf(col))) col = vec3(0.0);
+      gl_FragColor = vec4(clamp(col, vec3(0.0), vec3(uMax)), base.a);
+    }
+  `,
+};
+
 const GradeShader = {
   name: 'SceneGradeShader',
   uniforms: {
@@ -98,11 +126,15 @@ export function createPostPipeline({ renderer, scene, camera, width, height, pix
   ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 5, radiusExponent: 1, rings: 2, samples: 12 });
 
   const bloom = new UnrealBloomPass(new THREE.Vector2(width, height), 0.5, 0.62, 0.8);
+  // Wide soft knee: the default 0.01 knee turns faint shimmer inside transmissive glass into speckle.
+  if (bloom.highPassUniforms?.smoothWidth) bloom.highPassUniforms.smoothWidth.value = 0.4;
   const output = new OutputPass();
+  const clampPass = new ShaderPass(ClampShader);
   const grade = new ShaderPass(GradeShader);
 
   composer.addPass(renderPass);
   composer.addPass(ao);
+  composer.addPass(clampPass);
   composer.addPass(bloom);
   composer.addPass(output);
   composer.addPass(grade);

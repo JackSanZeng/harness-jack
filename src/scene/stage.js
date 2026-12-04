@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { registerTheme, toLightSignalColor } from './primitives.js';
 
 export const GROUND_Y = -0.24;
 export const STAGE_RADIUS = 11.4;
@@ -195,11 +196,11 @@ function createDialTextures(size = 2048) {
       baseInner: '#eef3f6',
       baseOuter: '#dbe4ea',
       machining: 0.35,
-      line: 'rgba(23, 36, 43, 0.16)',
-      lineStrong: 'rgba(23, 36, 43, 0.34)',
-      lineSoft: 'rgba(23, 36, 43, 0.08)',
-      socket: 'rgba(23, 36, 43, 0.42)',
-      accentAlpha: 0.7,
+      line: 'rgba(23, 36, 43, 0.24)',
+      lineStrong: 'rgba(23, 36, 43, 0.46)',
+      lineSoft: 'rgba(23, 36, 43, 0.12)',
+      socket: 'rgba(23, 36, 43, 0.55)',
+      accentAlpha: 0.85,
     },
   };
 
@@ -250,6 +251,7 @@ export function createStage({ podAngles, podRadius, podColors, coreRadius = 1.5 
     metalness: 0.85,
     envMapIntensity: 0.85,
   });
+  registerTheme(topMaterial, { color: '#ffffff' }, { color: '#ffffff' });
   const top = new THREE.Mesh(new THREE.CircleGeometry(STAGE_RADIUS, 160), topMaterial);
   top.rotation.x = -Math.PI / 2;
   top.position.y = GROUND_Y;
@@ -269,6 +271,7 @@ export function createStage({ podAngles, podRadius, podColors, coreRadius = 1.5 
     new THREE.Vector2(STAGE_RADIUS + 0.22, -0.2),
     new THREE.Vector2(STAGE_RADIUS + 0.22, -0.62),
   ];
+  registerTheme(skirtMaterial, { color: '#0f161d' }, { color: '#cfd9df' });
   const skirt = new THREE.Mesh(new THREE.LatheGeometry(profile, 160), skirtMaterial);
   skirt.position.y = GROUND_Y;
   skirt.receiveShadow = true;
@@ -281,6 +284,7 @@ export function createStage({ podAngles, podRadius, podColors, coreRadius = 1.5 
     opacity: 0.55,
     depthWrite: false,
   });
+  registerTheme(underMaterial, { color: '#05090d', opacity: 0.6 }, { color: '#1b2a33', opacity: 0.3 });
   const under = new THREE.Mesh(new THREE.PlaneGeometry(34, 34), underMaterial);
   under.rotation.x = -Math.PI / 2;
   under.position.y = GROUND_Y - 0.64;
@@ -299,6 +303,7 @@ export function createStage({ podAngles, podRadius, podColors, coreRadius = 1.5 
       blending: THREE.AdditiveBlending,
     });
     material.userData.noAO = true;
+    registerTheme(material, { color: podColors[index] }, { color: toLightSignalColor(podColors[index]) });
     const ring = new THREE.Mesh(new THREE.RingGeometry(1.94, 2.08, 96), material);
     ring.rotation.x = -Math.PI / 2;
     ring.position.set(Math.cos(angle) * podRadius, GROUND_Y + 0.014, Math.sin(angle) * podRadius);
@@ -316,6 +321,7 @@ export function createStage({ podAngles, podRadius, podColors, coreRadius = 1.5 
       blending: THREE.AdditiveBlending,
     });
     material.userData.noAO = true;
+    registerTheme(material, { color: '#8fd4ff' }, { color: toLightSignalColor('#8fd4ff') });
     const mesh = new THREE.Mesh(new THREE.RingGeometry(0.985, 1, 160), material);
     mesh.rotation.x = -Math.PI / 2;
     mesh.position.y = GROUND_Y + 0.02;
@@ -334,6 +340,7 @@ export function createStage({ podAngles, podRadius, podColors, coreRadius = 1.5 
     blending: THREE.AdditiveBlending,
   });
   coreGlowMaterial.userData.noAO = true;
+  registerTheme(coreGlowMaterial, { color: '#63d7ff' }, { color: toLightSignalColor('#63d7ff') });
   const coreGlow = new THREE.Mesh(new THREE.PlaneGeometry(9.5, 9.5), coreGlowMaterial);
   coreGlow.rotation.x = -Math.PI / 2;
   coreGlow.position.y = GROUND_Y + 0.012;
@@ -352,7 +359,7 @@ export function createStage({ podAngles, podRadius, podColors, coreRadius = 1.5 
         topMaterial.emissiveIntensity = 0;
         topMaterial.metalness = 0.06;
         topMaterial.roughness = 0.95;
-        topMaterial.envMapIntensity = 0.5;
+        topMaterial.envMapIntensity = 0.3;
         skirtMaterial.color.set('#cfd9df');
         skirtMaterial.metalness = 0.1;
         skirtMaterial.roughness = 0.6;

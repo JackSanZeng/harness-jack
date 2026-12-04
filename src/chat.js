@@ -33,9 +33,21 @@ function buildModelOptions() {
     label: m.name,
     labelEn: m.nameEn,
     defaultModel: (m.apiModels && m.apiModels[0]) || m.lineup[0],
+    apiModels: Array.isArray(m.apiModels) ? m.apiModels : [],
     supportsLive: m.authMode !== 'simulation_only',
     paramProfile: getModelParamProfile(m.id),
   }));
+}
+
+function getModelChoices(meta, cred, chosenModel) {
+  const platformModels = Array.isArray(cred?.models) ? cred.models : [];
+  const fallbackModels = Array.isArray(meta.apiModels) ? meta.apiModels : [];
+  const base = platformModels.length > 0
+    ? platformModels
+    : fallbackModels.length > 0
+      ? fallbackModels
+      : [meta.defaultModel].filter(Boolean);
+  return [...new Set([...base, chosenModel].filter(Boolean))];
 }
 
 function formatMessageText(text) {
@@ -181,8 +193,9 @@ export function createChatWorkbench({ vault, onOpenConnectModal, onNavigateModel
       const has = Boolean(opt.providerId && vault.getCredential(opt.providerId)?.apiKey);
       return has ? '✓' : '○';
     };
-    const { meta, chosenModel, params } = resolveSlotConfig(slot);
+    const { meta, cred, chosenModel, params } = resolveSlotConfig(slot);
     const profile = meta.paramProfile;
+    const modelChoices = getModelChoices(meta, cred, chosenModel);
     return `
       <div class="chat-slot-group">
         <label class="chat-field-label">${paneId === 'A' ? (mode === 'compare' ? 'Model A' : (isEn ? 'Target Model' : '测试模型')) : 'Model B'}</label>
@@ -193,7 +206,9 @@ export function createChatWorkbench({ vault, onOpenConnectModal, onNavigateModel
             </option>
           `).join('')}
         </select>
-        <input type="text" class="chat-input" data-slot-model="${paneId}" value="${escapeHtml(slot.customModel)}" placeholder="${escapeHtml(meta.defaultModel || chosenModel)}" aria-label="Custom Model ID" />
+        <select class="chat-select" data-slot-model="${paneId}" aria-label="${isEn ? 'Model ID' : '模型 ID'}">
+          ${modelChoices.map((modelId) => `<option value="${escapeHtml(modelId)}" ${modelId === chosenModel ? 'selected' : ''}>${escapeHtml(modelId)}</option>`).join('')}
+        </select>
         <div class="chat-param-grid">
           <label class="chat-param-field">
             <span>Temp</span>
@@ -536,24 +551,26 @@ export function createChatWorkbench({ vault, onOpenConnectModal, onNavigateModel
   });
 
   host.addEventListener('change', (event) => {
+    const modelSelect = event.target.closest('[data-slot-model]');
+    if (modelSelect) {
+      const pane = modelSelect.dataset.slotModel;
+      if (pane === 'A') slotA.customModel = modelSelect.value;
+      else slotB.customModel = modelSelect.value;
+      return;
+    }
     const selectEl = event.target.closest('[data-slot-select]');
     if (selectEl) {
       abortActiveStreams();
       const pane = selectEl.dataset.slotSelect;
       if (pane === 'A') slotA = createSlot(selectEl.value);
       else slotB = createSlot(selectEl.value);
+      const providerId = options.find((option) => option.key === selectEl.value)?.providerId;
+      if (providerId) vault.refreshModels?.(providerId);
       render();
     }
   });
 
   host.addEventListener('input', (event) => {
-    const modelInput = event.target.closest('[data-slot-model]');
-    if (modelInput) {
-      const pane = modelInput.dataset.slotModel;
-      if (pane === 'A') slotA.customModel = modelInput.value;
-      else slotB.customModel = modelInput.value;
-      return;
-    }
     if (event.target.id === 'chat-system-input') {
       systemPrompt = event.target.value;
       return;
@@ -602,6 +619,8 @@ export function createChatWorkbench({ vault, onOpenConnectModal, onNavigateModel
       if (familyId && options.some((o) => o.key === familyId)) {
         slotA = createSlot(familyId);
       }
+      const providerIds = new Set([slotA, slotB].map((slot) => options.find((option) => option.key === slot.key)?.providerId).filter(Boolean));
+      providerIds.forEach((providerId) => vault.refreshModels?.(providerId));
       render();
       if (prompt) {
         const box = host.querySelector('#chat-prompt-input');

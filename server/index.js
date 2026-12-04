@@ -6,6 +6,7 @@ import {
   PROVIDER_ENDPOINTS,
   ProviderValidationError,
   fetchProviderQuota,
+  fetchProviderModels,
   buildUpstreamChatRequest,
   extractRateLimitHeaders,
   parseUpstreamSseChunk,
@@ -129,10 +130,10 @@ export function createAppServer({
   let syncInFlight = null;
   let lastForceRefreshAt = 0;
 
-  async function getPerksSnapshot(forceRefresh = false) {
+  async function getPerksSnapshot(forceRefresh = false, { bypassCooldown = false } = {}) {
     const nowMs = Date.now();
     const stale = !cachedPerks || (nowMs - Date.parse(cachedPerks.lastSyncedAt) > DEFAULT_SYNC_INTERVAL_MS);
-    const cooledDown = nowMs - lastForceRefreshAt >= refreshCooldownMs;
+    const cooledDown = bypassCooldown || nowMs - lastForceRefreshAt >= refreshCooldownMs;
     if (!stale && (!forceRefresh || !cooledDown)) {
       return {
         ...cachedPerks,
@@ -157,7 +158,7 @@ export function createAppServer({
   let intervalHandle = null;
   if (enableBackgroundSync) {
     intervalHandle = setInterval(() => {
-      getPerksSnapshot(true).catch(() => {});
+      getPerksSnapshot(true, { bypassCooldown: true }).catch(() => {});
     }, DEFAULT_SYNC_INTERVAL_MS);
     intervalHandle.unref?.();
   }
@@ -234,6 +235,24 @@ export function createAppServer({
             return;
           }
           sendJson(res, 200, { ok: true, key: data.key });
+          return;
+        }
+
+        if (method === 'POST' && pathname === '/api/models') {
+          const body = await readJsonBody(req);
+          const apiKey = String(req.headers['x-provider-key'] || '').trim();
+          if (!apiKey) {
+            sendJson(res, 400, { ok: false, error: 'Missing X-Provider-Key header' });
+            return;
+          }
+          const result = await fetchProviderModels({
+            providerId: body?.providerId,
+            region: body?.region,
+            apiKey,
+            fetchImpl,
+          });
+          if (result.note) result.note = sanitizeSecret(result.note, apiKey);
+          sendJson(res, 200, result);
           return;
         }
 

@@ -21,13 +21,13 @@ import { createStage, GROUND_Y } from './stage.js';
 import { createPostPipeline } from './post.js';
 import { sceneAnnotations } from '../data/paradigms.js';
 
-const OVERVIEW_ELEVATION = THREE.MathUtils.degToRad(32);
+const OVERVIEW_ELEVATION = THREE.MathUtils.degToRad(44);
 const OVERVIEW_TARGET = new THREE.Vector3(0, 0.35, 0);
 const POD_RADIUS = 7.5;
 const FIT_RING_RADIUS = POD_RADIUS + 1.85;
 const FIT_TOP_HEIGHT = 3.2;
 const OVERVIEW_SAFE = {
-  desktop: { left: -0.96, right: 0.96, top: 0.8, bottom: -0.78 },
+  desktop: { left: -0.96, right: 0.96, top: 0.9, bottom: -0.9 },
   mobile: { left: -0.96, right: 0.96, top: 0.5, bottom: -0.74 },
 };
 
@@ -229,8 +229,9 @@ export function createUniverse(container, paradigms, onSelect, { onViewDirtyChan
   rimLight.position.set(-10, 6, -9);
   scene.add(rimLight);
 
-  const coreLight = new THREE.PointLight('#63d7ff', 26, 18, 2);
-  coreLight.position.set(0, 1.5, 0);
+  // Kept well above the core: a point light hugging the glowing heart blows it past HDR limits.
+  const coreLight = new THREE.PointLight('#63d7ff', 30, 18, 2);
+  coreLight.position.set(0, 2.5, 0);
   scene.add(coreLight);
 
   // Half-step offset: the back of the ring stays open so no pod hides behind the core.
@@ -614,16 +615,16 @@ export function createUniverse(container, paradigms, onSelect, { onViewDirtyChan
       scene.background = null;
       scene.fog = null;
       scene.environment = lightEnvironment;
-      scene.environmentIntensity = 0.42;
+      scene.environmentIntensity = 0.3;
       renderer.setClearColor(0x000000, 0);
       hemiLight.color.set('#f4f8fb');
       hemiLight.groundColor.set('#c6d2da');
-      hemiLight.intensity = 0.75;
+      hemiLight.intensity = 0.7;
       keyLight.color.set('#fffaf2');
-      keyLight.intensity = 1.65;
+      keyLight.intensity = 1.5;
       rimLight.color.set('#b9c9d6');
       rimLight.intensity = 0.5;
-      coreLight.intensity = 3.5;
+      coreLight.intensity = 4;
       linkBaseOpacity = 0.3;
     } else {
       scene.background = new THREE.Color('#1d2730');
@@ -638,7 +639,7 @@ export function createUniverse(container, paradigms, onSelect, { onViewDirtyChan
       keyLight.intensity = 2.4;
       rimLight.color.set('#ffc27a');
       rimLight.intensity = 1.4;
-      coreLight.intensity = 16;
+      coreLight.intensity = 30;
       linkBaseOpacity = 0.16;
     }
     atmosphere.setTheme(currentTheme);
@@ -722,17 +723,28 @@ export function createUniverse(container, paradigms, onSelect, { onViewDirtyChan
     if (!active) return;
     const delta = Math.min(rawDelta / 1000, 0.05);
 
-    if (!qualityOverride && !governor.settled && rawDelta < 250) {
-      governor.frames += 1;
-      if (governor.frames > 20) governor.total += rawDelta;
-      if (governor.frames >= 70) {
-        const average = governor.total / 50;
-        if (average > 32 && qualityIndex < QUALITY_LEVELS.length - 1) {
+    if (!qualityOverride && !governor.settled) {
+      if (rawDelta > 1200) {
+        // Pathological frames (software rendering, throttling): drop a level immediately.
+        governor.slowStreak = (governor.slowStreak || 0) + 1;
+        if (governor.slowStreak >= 3 && qualityIndex < QUALITY_LEVELS.length - 1) {
           qualityIndex += 1;
           applyQuality();
-          governor = { frames: 0, total: 0, settled: false };
-        } else {
-          governor.settled = true;
+          governor = { frames: 0, total: 0, settled: false, slowStreak: 0 };
+        }
+      } else if (rawDelta < 250) {
+        governor.slowStreak = 0;
+        governor.frames += 1;
+        if (governor.frames > 20) governor.total += rawDelta;
+        if (governor.frames >= 70) {
+          const average = governor.total / 50;
+          if (average > 32 && qualityIndex < QUALITY_LEVELS.length - 1) {
+            qualityIndex += 1;
+            applyQuality();
+            governor = { frames: 0, total: 0, settled: false, slowStreak: 0 };
+          } else {
+            governor.settled = true;
+          }
         }
       }
     }
@@ -825,7 +837,7 @@ export function createUniverse(container, paradigms, onSelect, { onViewDirtyChan
       camera.position.add(parallaxApplied);
     }
 
-    const targetExposure = currentTheme === 'light' ? (selectedId ? 0.84 : 0.88) : (selectedId ? 0.92 : 0.98);
+    const targetExposure = currentTheme === 'light' ? (selectedId ? 0.86 : 0.9) : (selectedId ? 0.92 : 0.98);
     renderer.toneMappingExposure = THREE.MathUtils.lerp(renderer.toneMappingExposure, targetExposure, 0.06);
 
     post.render(delta);

@@ -1,9 +1,17 @@
+import { anthropicSkillCreator } from './anthropic-skill-creator.js';
+import { anthropicOfficialSkills } from './anthropic-official-skills.js';
+
+export { anthropicSkillCreator } from './anthropic-skill-creator.js';
+export { anthropicOfficialSkills } from './anthropic-official-skills.js';
+
 export const skillCategories = {
-  zh: { all: '全部', workflow: '工程方法论', design: 'UI 与视觉', browser: '浏览器与桌面', media: '视频与交互' },
-  en: { all: 'All', workflow: 'SWE Workflows', design: 'UI & Visual', browser: 'Browser & GUI', media: 'Video & Interactive' },
+  zh: { all: '全部', workflow: '工程方法论', docs: '文档与办公', api: 'API 与集成', design: 'UI 与视觉', browser: '浏览器与桌面', media: '视频与交互' },
+  en: { all: 'All', workflow: 'SWE Workflows', docs: 'Docs & Office', api: 'API & Integration', design: 'UI & Visual', browser: 'Browser & GUI', media: 'Video & Interactive' },
 };
 
 export const skills = [
+  anthropicSkillCreator,
+  ...anthropicOfficialSkills,
   {
     id: 'superpowers',
     name: 'Superpowers',

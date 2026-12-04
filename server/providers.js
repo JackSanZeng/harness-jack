@@ -330,6 +330,7 @@ function buildWindow(opts) {
     unit: opts.unit || 'token',
     status: opts.status || null,
     resetInterval: opts.resetInterval || null,
+    resetCards: opts.resetCards ?? null,
   };
 }
 
@@ -398,6 +399,60 @@ async function probeModelsQuota(args) {
     modelCount,
     rateLimit,
     note: args.fallbackNote || 'Verified via /models (local token ledger)',
+  };
+}
+
+function extractModelIds(payload) {
+  const rows = Array.isArray(payload?.data)
+    ? payload.data
+    : Array.isArray(payload?.models)
+      ? payload.models
+      : Array.isArray(payload?.data?.models)
+        ? payload.data.models
+        : Array.isArray(payload?.result?.models)
+          ? payload.result.models
+          : [];
+  const ids = rows.map((row) => {
+    if (typeof row === 'string') return row;
+    const raw = row?.id ?? row?.name ?? row?.model ?? row?.modelId ?? row?.model_id;
+    return raw === null || raw === undefined ? null : String(raw);
+  }).filter((id) => id && id.trim());
+  return [...new Set(ids.map((id) => id.trim().replace(/^models\//, '')))].sort((a, b) => a.localeCompare(b));
+}
+
+export async function fetchProviderModels({ providerId, region, apiKey, fetchImpl = fetch }) {
+  if (!apiKey || typeof apiKey !== 'string') {
+    throw new ProviderValidationError('Missing API key', 400);
+  }
+  const { entry, baseUrl, protocol, region: usedRegion } = resolveProviderConfig(providerId, region);
+  const headers = buildAuthHeaders(protocol, apiKey);
+  const modelsUrl = entry.modelsUrls?.[usedRegion] || `${baseUrl}/models`;
+  const response = await fetchImpl(modelsUrl, {
+    method: 'GET',
+    headers,
+    signal: quotaSignal(),
+  });
+  const { payload } = await readJsonResponse(response);
+  if (!response.ok) {
+    return {
+      ok: false,
+      valid: false,
+      providerId,
+      region: usedRegion,
+      status: response.status,
+      models: [],
+      note: upstreamErrorNote(payload, response),
+    };
+  }
+  const models = extractModelIds(payload);
+  return {
+    ok: true,
+    valid: true,
+    providerId,
+    region: usedRegion,
+    models,
+    count: models.length,
+    note: models.length > 0 ? 'Platform model catalog' : 'Model endpoint returned no recognizable model IDs',
   };
 }
 
@@ -651,61 +706,72 @@ async function fetchMiniMaxQuota(args) {
       ? payload.model_remains
       : [];
 
-  const pickNumber = (key) => {
-    const candidates = [root ? root[key] : undefined];
-    for (const item of items) candidates.push(item ? item[key] : undefined);
-    for (const candidate of candidates) {
-      const num = toNumber(candidate);
-      if (num !== null && num > 0) return num;
-    }
-    for (const candidate of candidates) {
-      const num = toNumber(candidate);
-      if (num !== null) return num;
+  // MiniMax token_plan/remains uses two levels:
+  //   Root level          — plan window totals (5h + weekly)
+  //   model_remains[]     — per-model breakdown within the current window
+  // We read each level explicitly so root-level totals are never polluted by
+  // per-model numbers, and we treat usage_count as tokens USED (the
+  // standard API convention), computing remaining = total - used.
+  const pickRootNumber = (key) => {
+    const v = root ? root[key] : undefined;
+    const n = toNumber(v);
+    return n;
+  };
+  const pickItemNumber = (key) => {
+    for (const item of items) {
+      const n = toNumber(item?.[key]);
+      if (n !== null) return n;
     }
     return null;
   };
-  const pickValue = (key) => {
-    const candidates = [root ? root[key] : undefined];
-    for (const item of items) candidates.push(item ? item[key] : undefined);
-    for (const candidate of candidates) {
-      if (candidate !== undefined && candidate !== null && candidate !== '') return candidate;
-    }
+  const pickRootValue = (key) => {
+    const v = root?.[key];
+    if (v !== undefined && v !== null && v !== '') return v;
     return null;
   };
 
-  // Upstream names these fields *_usage_count but live responses report REMAINING quota
-  // (MiniMax-M2 issue #99; openclaw PR #87184 closed after confirming remaining semantics).
-  const intervalTotal = pickNumber('current_interval_total_count');
-  const intervalRemaining = pickNumber('current_interval_usage_count');
-  const weeklyTotal = pickNumber('current_weekly_total_count');
-  const weeklyRemaining = pickNumber('current_weekly_usage_count');
-  const weeklyUnlimited = toNumber(pickValue('current_weekly_status')) === 3;
+  // --- interval / 5h window ---
+  const intervalTotal   = pickRootNumber('current_interval_total_count') ?? pickItemNumber('current_interval_total_count');
+  const intervalUsed    = pickRootNumber('current_interval_usage_count') ?? pickItemNumber('current_interval_usage_count');
+  const intervalRemaining = (intervalTotal !== null && intervalUsed !== null)
+    ? Math.max(0, intervalTotal - intervalUsed)
+    : (intervalTotal !== null && intervalUsed === null ? intervalTotal : null);
+
+  // --- weekly window ---
+  const weeklyTotal     = pickRootNumber('current_weekly_total_count') ?? pickItemNumber('current_weekly_total_count');
+  const weeklyUsed      = pickRootNumber('current_weekly_usage_count') ?? pickItemNumber('current_weekly_usage_count');
+  const weeklyRemaining = (weeklyTotal !== null && weeklyUsed !== null)
+    ? Math.max(0, weeklyTotal - weeklyUsed)
+    : (weeklyTotal !== null && weeklyUsed === null ? weeklyTotal : null);
+
+  const weeklyUnlimited = toNumber(pickRootValue('current_weekly_status')) === 3;
+
+  // reset card count (if the API exposes it)
+  const resetCards = toNumber(pickRootValue('reset_card_count') ?? pickRootValue('reset_cards') ?? root?.reset_card_count ?? root?.reset_cards);
 
   const windows = [];
   if (intervalTotal !== null) {
-    const remaining = intervalRemaining !== null ? Math.max(0, intervalRemaining) : null;
-    const used = remaining !== null ? Math.max(0, intervalTotal - remaining) : null;
     windows.push(buildWindow({
       kind: 'rolling',
       total: intervalTotal,
-      used,
-      remaining,
-      resetsAt: pickValue('current_interval_reset_time') ?? pickValue('end_time') ?? null,
+      used: intervalUsed !== null ? Math.max(0, intervalUsed) : null,
+      remaining: intervalRemaining !== null ? Math.max(0, intervalRemaining) : null,
+      resetsAt: pickRootValue('current_interval_reset_time') ?? pickRootValue('end_time') ?? null,
       unit: 'token',
+      resetCards,
     }));
   }
   if (weeklyUnlimited) {
-    windows.push(buildWindow({ kind: 'weekly', unlimited: true, unit: 'token' }));
+    windows.push(buildWindow({ kind: 'weekly', unlimited: true, unit: 'token', resetCards }));
   } else if (weeklyTotal !== null) {
-    const remaining = weeklyRemaining !== null ? Math.max(0, weeklyRemaining) : null;
-    const used = remaining !== null ? Math.max(0, weeklyTotal - remaining) : null;
     windows.push(buildWindow({
       kind: 'weekly',
       total: weeklyTotal,
-      used,
-      remaining,
-      resetsAt: pickValue('current_weekly_reset_time') ?? null,
+      used: weeklyUsed !== null ? Math.max(0, weeklyUsed) : null,
+      remaining: weeklyRemaining !== null ? Math.max(0, weeklyRemaining) : null,
+      resetsAt: pickRootValue('current_weekly_reset_time') ?? null,
       unit: 'token',
+      resetCards,
     }));
   }
 
@@ -735,8 +801,9 @@ async function fetchMiniMaxQuota(args) {
     remainingTokens: intervalRemaining === null ? null : Math.max(0, intervalRemaining),
     totalTokens: intervalTotal,
     rawKeys: root && typeof root === 'object' ? Object.keys(root).slice(0, 24) : [],
+    resetCards,
     note: windows.length > 0
-      ? 'MiniMax plan windows (usage_count fields report remaining quota)'
+      ? 'MiniMax plan windows (usage_count fields normalized; resetCards included if available)'
       : 'MiniMax plan endpoint reachable but returned no window fields',
   };
 }

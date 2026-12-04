@@ -1,11 +1,14 @@
 import { benchmarks, benchmarkTypeFilters, benchmarkScenarioFilters, benchmarkScopeLabels } from './data/benchmarks.js';
 import { skills, skillCategories, papers, paperCategories } from './data/ecosystem.js';
+import { buildSkillCreatorCopyText } from './data/anthropic-skill-creator.js';
+import { buildAnthropicSkillCopyText } from './data/anthropic-official-skills.js';
 import { modelFamilies, modelCategories } from './data/models.js';
 import { perks, perkCategories, getPerkStatus } from './data/perks.js';
 import { paradigms } from './data/paradigms.js';
 import { renderToolLogo } from './data/logos.js';
 import { getLang, onLangChange, pick, uiText } from './data/i18n.js';
 import { buildQuotaMeters, formatQuotaError, formatQuotaSummary } from './quota-format.js';
+import { getPerksSyncDelay } from './perks-sync.js';
 
 function copyTextWithFeedback(button, text) {
   const original = button.textContent;
@@ -20,6 +23,7 @@ function copyTextWithFeedback(button, text) {
 }
 
 function renderBeforeAfterCompare(skill, expanded = false) {
+  if (!skill.before && !skill.after) return '';
   const isEn = getLang() === 'en';
   const beforeText = pick(skill.before, skill.beforeEn);
   const afterText = pick(skill.after, skill.afterEn);
@@ -55,6 +59,56 @@ function renderBeforeAfterCompare(skill, expanded = false) {
         </div>
       </div>
     </div>
+  `;
+}
+
+function renderSkillSource(skill, isEn) {
+  if (!skill.source) return '';
+  const source = skill.source;
+  return `
+    <div class="skill-source-box">
+      <div class="skill-source-head">
+        <span>${isEn ? 'OFFICIAL SOURCE' : '官方出处'}</span>
+        <a href="${source.originalUrl}" target="_blank" rel="noopener noreferrer">${isEn ? 'Pinned original' : '固定版本原文'} ↗</a>
+      </div>
+      <p><strong>${source.publisher}</strong> · <code>${source.path}</code></p>
+      <p class="skill-source-meta">commit <code>${source.commit.slice(0, 7)}</code> · ${source.commitDate} · ${source.license}</p>
+      <p class="skill-source-note">${isEn ? source.translationNoteEn : source.translationNote}</p>
+    </div>
+  `;
+}
+
+function renderSkillBilingualGuide(skill, isEn) {
+  if (!skill.guide?.length) return '';
+  return `
+    <section class="skill-bilingual" aria-label="${isEn ? 'Bilingual skill guide' : 'Skill 中英对照指南'}">
+      <div class="skill-bilingual-heading">
+        <div>
+          <p class="section-label">${isEn ? 'EMBEDDED GUIDE' : '内嵌对照指南'}</p>
+          <h3>${isEn ? 'Official core guide · English / 中文' : '官方核心指南 · English / 中文'}</h3>
+        </div>
+        <button type="button" class="mini-action-btn" data-copy-skill-guide="${skill.id}">${isEn ? 'Copy bilingual guide' : '复制中英对照'}</button>
+      </div>
+      ${skill.guide.map((section, index) => `
+        <article class="skill-bilingual-section">
+          <div class="skill-bilingual-title">
+            <span>${String(index + 1).padStart(2, '0')}</span>
+            <h4>${section.title}</h4>
+            <p>${section.titleEn}</p>
+          </div>
+          <div class="skill-bilingual-grid">
+            <div class="skill-bilingual-col is-en">
+              <span class="skill-lang-label">EN · ${isEn ? 'Official excerpt' : '官方原文摘录'}</span>
+              <p>${section.en}</p>
+            </div>
+            <div class="skill-bilingual-col is-zh">
+              <span class="skill-lang-label">中文 · ${isEn ? 'Learning translation' : '学习用译文'}</span>
+              <p>${section.zh}</p>
+            </div>
+          </div>
+        </article>
+      `).join('')}
+    </section>
   `;
 }
 
@@ -107,7 +161,10 @@ function renderQuotaDetails(cred, lang) {
   const balance = q.balance !== null && q.balance !== undefined
     ? `<span class="quota-balance-line">${lang === 'en' ? 'Balance' : '余额'} ${escapeAttr(q.balance)} ${escapeAttr(q.currency || '')}</span>`
     : '';
-  return meters || balance ? `<div class="model-quota-details">${meters}${balance}</div>` : '';
+  const resetCards = q.resetCards !== null && q.resetCards !== undefined
+    ? `<span class="quota-balance-line">${lang === 'en' ? 'Reset cards' : '重置卡'} ${escapeAttr(q.resetCards)}</span>`
+    : '';
+  return meters || balance || resetCards ? `<div class="model-quota-details">${meters}${balance}${resetCards}</div>` : '';
 }
 
 export function createAtlasModules({
@@ -137,9 +194,21 @@ export function createAtlasModules({
     perks: null,
     error: null,
   };
+  let perksSyncTimer = null;
+
+  function schedulePerksSync() {
+    if (perksSyncTimer) clearTimeout(perksSyncTimer);
+    const delay = perksSyncState.error ? 60_000 : getPerksSyncDelay(perksSyncState.nextSyncAt);
+    perksSyncTimer = setTimeout(() => {
+      perksSyncTimer = null;
+      syncLivePerks({ refresh: Boolean(perksSyncState.error) || !perksSyncState.liveSynced }).catch(() => {});
+    }, delay);
+  }
 
   async function syncLivePerks({ refresh = false } = {}) {
     if (perksSyncState.loading || typeof fetch !== 'function') return;
+    if (perksSyncTimer) clearTimeout(perksSyncTimer);
+    perksSyncTimer = null;
     perksSyncState = { ...perksSyncState, loading: true, error: null };
     renderPerks();
     try {
@@ -159,6 +228,7 @@ export function createAtlasModules({
     } catch (err) {
       perksSyncState = { ...perksSyncState, loading: false, error: err?.message || 'Offline' };
     }
+    schedulePerksSync();
     renderPerks();
     if (!modal.hidden && activeDrawer?.type === 'perk') {
       openPerkDrawer(activeDrawer.id);
@@ -229,6 +299,10 @@ export function createAtlasModules({
       if (modelCat === 'all') return true;
       if (modelCat === 'proxy') return m.accessType === 'proxy';
       if (modelCat === 'direct') return m.accessType === 'direct';
+      if (modelCat === 'quota') {
+        const cred = m.providerId && vault ? vault.getCredential(m.providerId) : null;
+        return cred && cred.quota && cred.quota.valid;
+      }
       if (modelCat === 'open') return m.openWeight;
       return m.region === modelCat;
     });
@@ -287,12 +361,15 @@ export function createAtlasModules({
       const syncedLabel = perksSyncState.lastSyncedAt
         ? new Date(perksSyncState.lastSyncedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
         : '--:--';
+      const nextSyncLabel = perksSyncState.nextSyncAt
+        ? new Date(perksSyncState.nextSyncAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+        : '--:--';
       const statusText = perksSyncState.loading
         ? (isEn ? 'Syncing live perks catalog...' : '正在巡检最新福利与 :free 模型...')
         : perksSyncState.liveSynced
           ? (isEn
-            ? `3h Server Sync Active · Last ${syncedLabel} · ${perksSyncState.freeModels.length} live :free models`
-            : `后端 ${perksSyncState.intervalHours}h 定时巡检就绪 · 最近同步 ${syncedLabel} · 已核实 ${perksSyncState.freeModels.length} 个 :free 模型`)
+            ? `3h Server Sync Active · Last ${syncedLabel} · Next ${nextSyncLabel} · ${perksSyncState.freeModels.length} live :free models`
+            : `后端 ${perksSyncState.intervalHours}h 定时巡检 · 最近 ${syncedLabel} · 下次 ${nextSyncLabel} · 已核实 ${perksSyncState.freeModels.length} 个 :free 模型`)
           : (isEn
             ? `Local Verified Catalog (Sync Standby · ${escapeAttr(perksSyncState.error || 'Static')})`
             : `已加载本地核验档（实时同步待机：${escapeAttr(perksSyncState.error || 'Static')}）`);
@@ -398,6 +475,44 @@ export function createAtlasModules({
       const scenarioLabel = scenarioFilters[item.scenario] || '';
       const isOfficial = item.kind === 'official';
 
+      if (item.kind === 'sample') {
+        const prompt = pick(item.prompt, item.promptEn);
+        return `
+          <article class="bench-card is-sample" style="--tool-color: ${item.color}" data-bench-id="${item.id}">
+            <div class="bench-card-head">
+              <span class="bench-type-tag is-sample">${t.benchTypeSample} · ${item.code}</span>
+              <span class="bench-scenario-pill">${scenarioLabel}</span>
+            </div>
+            <h3 class="bench-card-title">${title}</h3>
+            <blockquote class="bench-prompt-box sample-prompt-box">“${prompt}”</blockquote>
+            <div class="sample-media-block">
+              <p class="section-label">${t.benchReferenceLabel}</p>
+              ${item.references?.length ? `
+                <div class="sample-reference-strip">
+                  ${item.references.map((ref) => `
+                    <figure class="sample-reference-item">
+                      <img src="${ref.url}" alt="${pick(ref.label, ref.labelEn)}" loading="lazy" />
+                      <figcaption>${pick(ref.label, ref.labelEn)}</figcaption>
+                    </figure>
+                  `).join('')}
+                </div>
+              ` : `<p class="sample-empty-media">${lang === 'en' ? 'No reference asset — text-to-video sample.' : '无参考素材 — 纯文生视频样例。'}</p>`}
+            </div>
+            <div class="sample-media-block">
+              <p class="section-label">${t.benchOutputLabel}</p>
+              <video class="sample-output-video" controls preload="none" playsinline src="${item.outputUrl}"></video>
+            </div>
+            <div class="bench-card-actions">
+              <button type="button" class="mini-action-btn" data-copy-prompt="${item.id}">${t.copyBtn}</button>
+              <div class="bench-right-actions">
+                <a class="eco-ext-link" href="${item.officialUrl}" target="_blank" rel="noopener noreferrer">${t.benchOfficialDocBtn}</a>
+                <button type="button" class="bench-detail-trigger" data-open-bench="${item.id}">${t.benchSampleDetailBtn}</button>
+              </div>
+            </div>
+          </article>
+        `;
+      }
+
       if (isOfficial) {
         const metric = pick(item.metric, item.metricEn);
         const evalMethod = pick(item.evalMethod, item.evalMethodEn);
@@ -478,6 +593,7 @@ export function createAtlasModules({
           </div>
           <p class="eco-tagline">${tagline}</p>
           <p class="eco-effect">${effect}</p>
+          ${skill.source ? `<p class="eco-source-mark">${lang === 'en' ? 'Source' : '出处'} · ${skill.source.publisher} · ${skill.source.commitDate} · ${skill.source.license}</p>` : ''}
           ${renderBeforeAfterCompare(skill, false)}
           <div class="eco-card-footer">
             <button type="button" class="mini-action-btn" data-copy-skill="${skill.id}">${t.copyInstallBtn}</button>
@@ -551,6 +667,9 @@ export function createAtlasModules({
         lines.push(`${isEn ? 'Connected' : '已连接'} · ${q.modelCount} ${isEn ? 'models' : '模型'}`);
       }
       if (q.videoQuota?.api === false) lines.push(isEn ? 'Video · Console only' : '视频 · 控制台可查');
+      if (q.resetCards !== null && q.resetCards !== undefined) {
+        lines.push(`${isEn ? 'Reset cards' : '重置卡'} ${q.resetCards}`);
+      }
     }
     const totalTok = (ledger.promptTokens || 0) + (ledger.completionTokens || 0);
     if (ledger.requests || totalTok) {
@@ -574,6 +693,7 @@ export function createAtlasModules({
     const t = uiText[lang];
     const logoKey = modelLogoMap[item.id] || item.logoId;
     const cred = item.providerId && vault ? vault.getCredential(item.providerId) : null;
+    if (cred?.apiKey && !cred.models?.length) vault.refreshModels?.(item.providerId);
 
     let connectBlock = '';
     if (item.authMode === 'simulation_only') {
@@ -621,8 +741,11 @@ export function createAtlasModules({
             </div>
           </label>
           <label class="vault-field">
-            <span>${isEn ? 'Custom Model Override' : '默认调试模型 ID'}</span>
-            <input type="text" id="vault-custom-model-input" class="vault-input" value="${escapeAttr(cred?.customModel || '')}" placeholder="${escapeAttr((item.apiModels && item.apiModels[0]) || t.vaultCustomModelPlaceholder)}" />
+            <span>${isEn ? 'Default Model ID' : '默认调试模型 ID'}</span>
+            <input type="text" id="vault-custom-model-input" class="vault-input" list="vault-model-options-${item.id}" value="${escapeAttr(cred?.customModel || '')}" placeholder="${escapeAttr((item.apiModels && item.apiModels[0]) || t.vaultCustomModelPlaceholder)}" />
+            <datalist id="vault-model-options-${item.id}">
+              ${(cred?.models?.length ? cred.models : (item.apiModels || [])).map((modelId) => `<option value="${escapeAttr(modelId)}"></option>`).join('')}
+            </datalist>
           </label>
           <div id="vault-drawer-quota-host">${renderDrawerQuotaSummary(cred, lang)}</div>
           <div class="vault-btn-row">
@@ -719,7 +842,43 @@ export function createAtlasModules({
     const checks = pick(item.checkpoints, item.checkpointsEn);
     const pitfall = pick(item.pitfall, item.pitfallEn);
 
-    if (item.kind === 'official') {
+    if (item.kind === 'sample') {
+      const prompt = pick(item.prompt, item.promptEn);
+      detail.innerHTML = `
+        <p class="detail-code" style="--active-color: ${item.color}">${t.benchTypeSample} · ${item.code} · ${item.sourceLabel}</p>
+        <h2 id="tool-detail-title">${title}</h2>
+        <div class="drawer-prompt-block" style="--tool-color: ${item.color}">
+          <p class="section-label">${t.benchPromptLabel}</p>
+          <blockquote>“${prompt}”</blockquote>
+          <button type="button" class="mini-action-btn" data-copy-prompt="${item.id}">${t.copyBtn}</button>
+        </div>
+        <div class="tool-scenario">
+          <p class="section-label">${t.benchReferenceLabel}</p>
+          ${item.references?.length ? `
+            <div class="sample-reference-grid">
+              ${item.references.map((ref) => `
+                <figure class="sample-reference-item">
+                  <img src="${ref.url}" alt="${pick(ref.label, ref.labelEn)}" loading="lazy" />
+                  <figcaption>${pick(ref.label, ref.labelEn)}</figcaption>
+                </figure>
+              `).join('')}
+            </div>
+          ` : `<p>${lang === 'en' ? 'No reference asset — this is a text-to-video sample.' : '无参考素材 — 这是一个纯文生视频样例。'}</p>`}
+        </div>
+        <div class="tool-scenario">
+          <p class="section-label">${t.benchOutputLabel}</p>
+          <video class="sample-output-video is-drawer" controls preload="none" playsinline src="${item.outputUrl}"></video>
+        </div>
+        <div class="sample-source-note">
+          <p class="section-label">${t.benchSampleNoteLabel}</p>
+          <p>${lang === 'en' ? item.mediaNoteEn : item.mediaNote}</p>
+        </div>
+        <div class="tool-links-row">
+          <a class="tool-official" href="${item.officialUrl}" target="_blank" rel="noopener noreferrer">${t.benchOfficialDocBtn} ↗</a>
+          <a class="tool-official" href="${item.outputUrl}" target="_blank" rel="noopener noreferrer">${lang === 'en' ? 'Open output video' : '打开成品视频'} ↗</a>
+        </div>
+      `;
+    } else if (item.kind === 'official') {
       detail.innerHTML = `
         <p class="detail-code" style="--active-color: ${item.color}">${t.benchTypeOfficial} · ${item.org}</p>
         <h2 id="tool-detail-title">${title}</h2>
@@ -776,6 +935,7 @@ export function createAtlasModules({
     activeDrawer = { type: 'skill', id };
     onOpenSharedDrawer?.();
     const t = uiText[getLang()];
+    const isEn = getLang() === 'en';
     const tagline = pick(skill.tagline, skill.taglineEn);
     const effect = pick(skill.effect, skill.effectEn);
 
@@ -794,11 +954,17 @@ export function createAtlasModules({
         <p class="section-label">${t.ecoEffectLabel}</p>
         <p>${effect}</p>
       </div>
+      ${renderSkillSource(skill, isEn)}
       <div class="tool-scenario">
         ${renderBeforeAfterCompare(skill, true)}
       </div>
+      ${renderSkillBilingualGuide(skill, isEn)}
       <div class="tool-links-row">
         <a class="tool-official" href="${skill.url}" target="_blank" rel="noopener noreferrer">${t.visitRepo} (${skill.repo})</a>
+        ${skill.source ? `
+          <a class="tool-official" href="${skill.source.originalUrl}" target="_blank" rel="noopener noreferrer">${isEn ? 'Pinned SKILL.md' : '固定版本 SKILL.md'} ↗</a>
+          <a class="tool-official" href="${skill.source.licenseUrl}" target="_blank" rel="noopener noreferrer">${skill.source.license} · ${isEn ? 'License' : '许可证'} ↗</a>
+        ` : ''}
       </div>
     `;
     modal.hidden = false;
@@ -831,6 +997,19 @@ export function createAtlasModules({
       event.stopPropagation();
       const skill = skills.find((s) => s.id === copySkillBtn.dataset.copySkill);
       if (skill) copyTextWithFeedback(copySkillBtn, skill.installCmd);
+      return;
+    }
+
+    const copySkillGuideBtn = event.target.closest('[data-copy-skill-guide]');
+    if (copySkillGuideBtn) {
+      event.stopPropagation();
+      const skill = skills.find((item) => item.id === copySkillGuideBtn.dataset.copySkillGuide);
+      if (skill?.guide?.length) {
+        const text = skill.id === 'anthropic-skill-creator'
+          ? buildSkillCreatorCopyText()
+          : buildAnthropicSkillCopyText(skill);
+        copyTextWithFeedback(copySkillGuideBtn, text);
+      }
       return;
     }
 
@@ -914,7 +1093,10 @@ export function createAtlasModules({
       const customModel = document.querySelector('#vault-custom-model-input')?.value || '';
       vaultSaveBtn.disabled = true;
       vault.saveKey(providerId, { apiKey, region, customModel });
-      vault.refreshQuota(providerId).finally(() => {
+      Promise.allSettled([
+        vault.refreshQuota(providerId),
+        vault.refreshModels?.(providerId),
+      ]).finally(() => {
         if (!modal.hidden && activeDrawer?.type === 'model' && activeDrawer.id === modelId) {
           openModelDrawer(modelId);
         }
@@ -984,6 +1166,7 @@ export function createAtlasModules({
 
   vault?.onChange(() => {
     renderModels();
+    if (activeDrawer?.type === 'model' && !modal.hidden) openModelDrawer(activeDrawer.id);
   });
 
   onLangChange(() => {

@@ -163,6 +163,47 @@ export function createVault({
     }
   }
 
+  async function refreshModels(providerId) {
+    const cred = getCredential(providerId);
+    if (!cred?.apiKey || !fetchImpl) return null;
+    try {
+      const res = await fetchImpl('/api/models', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Provider-Key': cred.apiKey,
+        },
+        body: JSON.stringify({ providerId, region: cred.region }),
+      });
+      const data = await res.json();
+      const latest = state.credentials[providerId];
+      if (!latest) return data;
+      const failed = res.ok === false || data?.ok === false || data?.valid === false;
+      const models = failed
+        ? (Array.isArray(latest.models) ? latest.models : [])
+        : (Array.isArray(data?.models) ? data.models : (Array.isArray(latest.models) ? latest.models : []));
+      state.credentials[providerId] = {
+        ...latest,
+        models,
+        modelsCheckedAt: Date.now(),
+        modelsError: failed ? (data.note || data.error || 'Model list unavailable') : null,
+      };
+      persist();
+      return data;
+    } catch (err) {
+      const latest = state.credentials[providerId];
+      if (latest) {
+        state.credentials[providerId] = {
+          ...latest,
+          modelsCheckedAt: Date.now(),
+          modelsError: err?.message || 'Network error',
+        };
+        persist();
+      }
+      return { ok: false, valid: false, providerId, models: [], note: err?.message || 'Network error' };
+    }
+  }
+
   async function refreshAllQuotas() {
     const ids = Object.keys(state.credentials).filter((id) => state.credentials[id]?.apiKey);
     await Promise.all(ids.map((id) => refreshQuota(id)));
@@ -266,6 +307,7 @@ export function createVault({
     clearAll,
     recordChatUsage,
     refreshQuota,
+    refreshModels,
     refreshAllQuotas,
     startOpenRouterOAuth,
     consumeOpenRouterOAuthCallback,

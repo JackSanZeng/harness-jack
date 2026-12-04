@@ -13,7 +13,7 @@ import doubaoSvg from '../../public/logos/doubao-work.svg?raw';
 const imgLogos = {
   'google-antigravity': '/logos/app-google-antigravity.png',
   'kimi-code': '/logos/app-kimi-code.png',
-  'minimax-code': '/logos/app-minimax-code.png',
+  'minimax-code': '/logos/minimax-code-tool.svg',
   stepcode: '/logos/app-stepcode.png',
   today: '/logos/app-today.png',
   workbuddy: '/logos/app-workbuddy.png',

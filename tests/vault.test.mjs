@@ -81,6 +81,31 @@ test('vault refreshes quota via /api/quota and handles PKCE OAuth edge cases cle
   assert.equal(replacedUrl, '/');
 });
 
+test('vault refreshes and caches platform model catalogs via /api/models', async () => {
+  const storage = createMemoryStorage();
+  let fail = false;
+  const mockFetch = async (url, init) => {
+    assert.equal(url, '/api/models');
+    assert.equal(init.headers['X-Provider-Key'], 'sk-oa-models');
+    const body = JSON.parse(init.body);
+    assert.equal(body.providerId, 'openai');
+    if (fail) return new Response(JSON.stringify({ ok: false, note: 'upstream unavailable' }), { status: 200 });
+    return new Response(JSON.stringify({ ok: true, models: ['gpt-4.1', 'o4-mini'] }), { status: 200 });
+  };
+  const vault = createVault({ storage, fetchImpl: mockFetch });
+  vault.saveKey('openai', { apiKey: 'sk-oa-models', region: 'global' });
+
+  const result = await vault.refreshModels('openai');
+  assert.equal(result.ok, true);
+  assert.deepEqual(vault.getCredential('openai').models, ['gpt-4.1', 'o4-mini']);
+  assert.equal(vault.getCredential('openai').modelsError, null);
+
+  fail = true;
+  await vault.refreshModels('openai');
+  assert.deepEqual(vault.getCredential('openai').models, ['gpt-4.1', 'o4-mini']);
+  assert.equal(vault.getCredential('openai').modelsError, 'upstream unavailable');
+});
+
 test('vault rejects malformed import JSON and prevents stale refreshQuota clobbering concurrent updates', async () => {
   const storage = createMemoryStorage();
   let resolveQuota;

@@ -67,7 +67,7 @@ function toLightHousingColor(source) {
   const color = new THREE.Color(source);
   const hsl = color.getHSL({ h: 0, s: 0, l: 0 });
   if (hsl.s > 0.2 && (hsl.h > 0.85 || hsl.h < 0.08)) return '#ecdcd9';
-  const lightness = THREE.MathUtils.clamp(0.8 + hsl.l * 0.1, 0.8, 0.88);
+  const lightness = THREE.MathUtils.clamp(0.74 + hsl.l * 0.1, 0.74, 0.82);
   return new THREE.Color().setHSL(0.55, 0.11, lightness);
 }
 
@@ -141,7 +141,7 @@ export function darkMetal(color = '#1a2832') {
   material.userData.role = 'housing';
   return registerTheme(material,
     { color, roughness: 0.44, metalness: 0.92, envMapIntensity: 1.2 },
-    { color: toLightHousingColor(color), roughness: 0.52, metalness: 0.06, envMapIntensity: 0.9 },
+    { color: toLightHousingColor(color), roughness: 0.62, metalness: 0, envMapIntensity: 0.4 },
   );
 }
 
