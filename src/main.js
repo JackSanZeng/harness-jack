@@ -1,10 +1,13 @@
 import './style.css';
 import { paradigms, statLabels } from './data/paradigms.js';
+import { tools } from './data/tools.js';
+import { renderToolLogo } from './data/logos.js';
 import { getLang, onLangChange, pick, setLang, uiText } from './data/i18n.js';
 import { createUniverse } from './scene/universe.js';
 import { createToolsExplorer } from './tools.js';
 import { createAtlasModules } from './atlas.js';
 import { createManualPage } from './manual.js';
+import { createParadigmSimulator } from './simulator.js';
 
 const app = document.querySelector('#app');
 const detailPanel = document.querySelector('#detail-panel');
@@ -20,6 +23,7 @@ const langButtons = [...document.querySelectorAll('[data-lang-value]')];
 const sectionViews = {
   models: document.querySelector('#models-view'),
   tools: document.querySelector('#tools-view'),
+  perks: document.querySelector('#perks-view'),
   benchmarks: document.querySelector('#benchmarks-view'),
   ecosystem: document.querySelector('#ecosystem-view'),
   papers: document.querySelector('#papers-view'),
@@ -28,10 +32,17 @@ const sectionViews = {
 let selectedIndex = -1;
 let currentSection = 'paradigms';
 let currentTheme = 'light';
+let detailTab = 'overview';
+let pendingSimPrompt = '';
 let resumePlaying = true;
 let universe;
 
 const manualPage = createManualPage();
+const simulator = createParadigmSimulator({
+  onPulseChange(active) {
+    universe?.setSimulationBoost(active);
+  },
+});
 const toolsExplorer = createToolsExplorer({
   onOpenManual(toolId) {
     manualPage.open(toolId);
@@ -39,6 +50,14 @@ const toolsExplorer = createToolsExplorer({
 });
 const atlasModules = createAtlasModules({
   onJumpParadigm(paradigmId) {
+    detailTab = 'overview';
+    pendingSimPrompt = '';
+    showSection('paradigms');
+    selectParadigm(paradigmId);
+  },
+  onSimulateBenchmark(paradigmId, prompt) {
+    detailTab = 'simulate';
+    pendingSimPrompt = prompt;
     showSection('paradigms');
     selectParadigm(paradigmId);
   },
@@ -64,7 +83,7 @@ function updateThemeButtonLabel() {
 function setTheme(theme, persist = true) {
   currentTheme = theme === 'dark' ? 'dark' : 'light';
   app.dataset.theme = currentTheme;
-  document.querySelector('meta[name="theme-color"]').content = currentTheme === 'light' ? '#f5f7f4' : '#070b0e';
+  document.querySelector('meta[name="theme-color"]').content = currentTheme === 'light' ? '#f4f1ea' : '#0b0c0d';
   updateThemeButtonLabel();
   universe?.setTheme(currentTheme);
   if (persist) {
@@ -80,6 +99,7 @@ try {
 setTheme(initialTheme, false);
 
 function renderDetail(item) {
+  simulator.stop();
   const lang = getLang();
   const t = uiText[lang];
   const labels = statLabels[lang];
@@ -90,28 +110,73 @@ function renderDetail(item) {
       <output>${value}</output>
     </div>
   `).join('');
+
+  const platformItems = (item.platforms || []).map((entry) => {
+    const tool = tools.find((candidate) => candidate.id === entry.id);
+    if (!tool) return '';
+    const toolName = pick(tool.name, tool.nameEn);
+    const roleText = pick(entry.role, entry.roleEn);
+    return `
+      <button type="button" class="paradigm-platform-row" data-open-tool-from-paradigm="${tool.id}">
+        <span class="paradigm-platform-logo tool-logo-box" aria-hidden="true">${renderToolLogo(tool.id, tool.mark)}</span>
+        <span class="paradigm-platform-text">
+          <strong>${toolName}</strong>
+          <small>${roleText}</small>
+        </span>
+        <i aria-hidden="true">↗</i>
+      </button>
+    `;
+  }).join('');
+
   detailContent.innerHTML = `
     <p class="detail-code">${item.code}</p>
     <h2>${pick(item.name, item.nameEn)}</h2>
     <p class="detail-english">${item.english}</p>
-    <p class="detail-summary">${pick(item.summary, item.summaryEn)}</p>
-    <p class="metaphor">${pick(item.metaphor, item.metaphorEn)}</p>
-    <div class="flow-explanation">
-      <p class="section-label">${t.readMachineLabel}</p>
-      <p>${pick(item.flow, item.flowEn)}</p>
+
+    <div class="detail-mode-tabs" role="tablist">
+      <button type="button" role="tab" class="${detailTab === 'overview' ? 'active' : ''}" data-detail-tab="overview" aria-selected="${detailTab === 'overview'}">
+        ${t.paradigmTabOverview}
+      </button>
+      <button type="button" role="tab" class="${detailTab === 'simulate' ? 'active' : ''}" data-detail-tab="simulate" aria-selected="${detailTab === 'simulate'}">
+        ▶ ${t.paradigmTabSim}
+      </button>
     </div>
-    <div class="stat-list">${stats}</div>
-    <dl class="detail-facts">
-      <div><dt>${t.factBest}</dt><dd>${pick(item.best, item.bestEn)}</dd></div>
-      <div><dt>${t.factTradeoff}</dt><dd>${pick(item.tradeoff, item.tradeoffEn)}</dd></div>
-      <div><dt>${t.factSignal}</dt><dd>${pick(item.signal, item.signalEn)}</dd></div>
-    </dl>
+
+    <div class="detail-pane-overview" ${detailTab === 'overview' ? '' : 'hidden'}>
+      <p class="detail-summary">${pick(item.summary, item.summaryEn)}</p>
+      <p class="metaphor">${pick(item.metaphor, item.metaphorEn)}</p>
+      <div class="flow-explanation">
+        <p class="section-label">${t.readMachineLabel}</p>
+        <p>${pick(item.flow, item.flowEn)}</p>
+      </div>
+      <div class="stat-list">${stats}</div>
+      <dl class="detail-facts">
+        <div><dt>${t.factBest}</dt><dd>${pick(item.best, item.bestEn)}</dd></div>
+        <div><dt>${t.factTradeoff}</dt><dd>${pick(item.tradeoff, item.tradeoffEn)}</dd></div>
+        <div><dt>${t.factSignal}</dt><dd>${pick(item.signal, item.signalEn)}</dd></div>
+      </dl>
+      ${platformItems ? `
+        <div class="paradigm-platforms">
+          <p class="section-label">${t.paradigmPlatformsLabel}</p>
+          <div class="paradigm-platform-list">${platformItems}</div>
+        </div>
+      ` : ''}
+    </div>
+
+    <div class="detail-pane-sim" id="detail-sim-host" ${detailTab === 'simulate' ? '' : 'hidden'}></div>
+
     <div class="detail-footer">
       <button data-step="-1">${t.prevParadigm}</button>
       <span>${String(selectedIndex + 1).padStart(2, '0')} / 07</span>
       <button data-step="1">${t.nextParadigm}</button>
     </div>
   `;
+
+  if (detailTab === 'simulate') {
+    const promptToRun = pendingSimPrompt;
+    pendingSimPrompt = '';
+    simulator.renderSimulatorUI(detailContent.querySelector('#detail-sim-host'), item, promptToRun);
+  }
 }
 
 function updateDocumentTitle() {
@@ -123,6 +188,7 @@ function updateDocumentTitle() {
     const navMap = {
       models: t.navModels,
       tools: t.navTools,
+      perks: t.navPerks,
       benchmarks: t.navBenchmarks,
       ecosystem: t.navEcosystem,
       papers: t.navPapers,
@@ -146,6 +212,7 @@ function applyStaticUiLanguage() {
   document.querySelector('[data-section="paradigms"]').textContent = t.navParadigms;
   document.querySelector('[data-section="models"]').textContent = t.navModels;
   document.querySelector('[data-section="tools"]').textContent = t.navTools;
+  document.querySelector('[data-section="perks"]').textContent = t.navPerks;
   document.querySelector('[data-section="benchmarks"]').textContent = t.navBenchmarks;
   document.querySelector('[data-section="ecosystem"]').textContent = t.navEcosystem;
   document.querySelector('[data-section="papers"]').textContent = t.navPapers;
@@ -188,7 +255,10 @@ function selectParadigm(id) {
 }
 
 function showOverview() {
+  simulator.stop();
   selectedIndex = -1;
+  detailTab = 'overview';
+  pendingSimPrompt = '';
   app.classList.remove('is-focused');
   detailPanel.setAttribute('aria-hidden', 'true');
   universe?.overview();
@@ -290,6 +360,18 @@ helpModal.addEventListener('click', (event) => {
   if (event.target === helpModal) closeHelp();
 });
 detailContent.addEventListener('click', (event) => {
+  const tabBtn = event.target.closest('[data-detail-tab]');
+  if (tabBtn && selectedIndex >= 0) {
+    detailTab = tabBtn.dataset.detailTab;
+    renderDetail(paradigms[selectedIndex]);
+    return;
+  }
+  const platBtn = event.target.closest('[data-open-tool-from-paradigm]');
+  if (platBtn) {
+    atlasModules.clearActive();
+    toolsExplorer.openDetail(platBtn.dataset.openToolFromParadigm, platBtn);
+    return;
+  }
   const button = event.target.closest('[data-step]');
   if (button) stepParadigm(Number(button.dataset.step));
 });

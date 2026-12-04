@@ -29,6 +29,11 @@ const imgLogos = {
   zcode: '/logos/app-zcode.png',
   'doubao-work': '/logos/app-doubao-work.png',
   openclaw: '/logos/openclaw.svg',
+  dify: '/logos/dify-official.png',
+  coze: '/logos/coze.svg',
+  hiagent: '/logos/hiagent.svg',
+  agentscope: '/logos/agentscope.svg',
+  muse: '/logos/muse.svg',
 };
 
 const rawLogos = {

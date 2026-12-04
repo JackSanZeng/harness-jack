@@ -21,6 +21,11 @@ export const paradigms = [
     signal: '答案依赖资料，不依赖行动结果',
     signalEn: 'Output depends on retrieved context, not on environment feedback',
     stats: [28, 24, 88],
+    platforms: [
+      { id: 'dify', role: '知识库 RAG 与单轮工具问答应用', roleEn: 'Knowledge-base RAG & single-turn tool apps' },
+      { id: 'coze', role: '插件与知识库增强型对话 Bot', roleEn: 'Plugin & RAG augmented chat bots' },
+      { id: 'langchain', role: 'Retriever + Tool Calling 单轮链路', roleEn: 'Retriever + single-pass tool-calling chains' },
+    ],
   },
   {
     id: 'workflow',
@@ -44,6 +49,12 @@ export const paradigms = [
     signal: '路径可以提前画出来',
     signalEn: 'You can draw the exact state machine on a whiteboard beforehand',
     stats: [22, 34, 96],
+    platforms: [
+      { id: 'n8n', role: '400+ 确定性节点与 Webhook 编排', roleEn: '400+ deterministic nodes & webhook flows' },
+      { id: 'dify', role: '可视化 Workflow / Chatflow 画布', roleEn: 'Visual Workflow & Chatflow builder' },
+      { id: 'coze', role: '可视化分支工作流与插件流水线', roleEn: 'Visual branching workflows & plugins' },
+      { id: 'hiagent', role: '政企低代码业务流程与 RPA 集成', roleEn: 'Enterprise low-code flows & RPA hooks' },
+    ],
   },
   {
     id: 'agent-loop',
@@ -67,6 +78,14 @@ export const paradigms = [
     signal: '下一步取决于上一步的真实结果',
     signalEn: 'Step N+1 cannot be known until Step N executes in the real environment',
     stats: [94, 72, 54],
+    platforms: [
+      { id: 'claude-desktop', role: 'Claude Code 终端观察—编辑—测试循环', roleEn: 'Claude Code observe-edit-test CLI loop' },
+      { id: 'chatgpt', role: 'Codex CLI 本地沙箱自主工具循环', roleEn: 'Codex CLI sandboxed autonomous loop' },
+      { id: 'opencode', role: '终端原生多模型自由切换循环', roleEn: 'Terminal-native multi-model agent loop' },
+      { id: 'kimi-code', role: '本地与 SSH 远程终端编码闭环', roleEn: 'Local & SSH remote coding loop' },
+      { id: 'stepcode', role: '仓库补丁与测试反馈终端循环', roleEn: 'Repo patching & test feedback CLI' },
+      { id: 'minimax-code', role: 'mcode 受控沙箱终端交付循环', roleEn: 'mcode sandboxed delivery loop' },
+    ],
   },
   {
     id: 'plan-execute',
@@ -90,6 +109,12 @@ export const paradigms = [
     signal: '先有计划，但计划允许被事实推翻',
     signalEn: 'Global coherence matters, and human approval or dynamic replanning is required',
     stats: [76, 62, 78],
+    platforms: [
+      { id: 'google-antigravity', role: 'Implementation Plan 审批与动态重规划', roleEn: 'Implementation Plan approval & replanning' },
+      { id: 'claude-desktop', role: 'Plan Mode 先规划再执行修改', roleEn: 'Plan Mode structured roadmap before edits' },
+      { id: 'zcode', role: '需求规划到多文件构建验证闭环', roleEn: 'Spec planning to multi-file verification' },
+      { id: 'langgraph', role: '显式状态图与人工中断重规划节点', roleEn: 'Explicit state graphs with interrupt replan' },
+    ],
   },
   {
     id: 'evaluator',
@@ -113,6 +138,12 @@ export const paradigms = [
     signal: '存在独立的质量判断与返工通道',
     signalEn: 'Verification is easier or more objective than one-shot generation',
     stats: [58, 82, 72],
+    platforms: [
+      { id: 'langsmith', role: '全链路 Trace 与自动化 Evals 评估回归', roleEn: 'Full tracing & automated dataset evals' },
+      { id: 'langgraph', role: 'Generator-Critic 循环图反思修正', roleEn: 'Cyclic Generator-Critic reflection graphs' },
+      { id: 'google-antigravity', role: '内置浏览器视觉截屏自检与修正', roleEn: 'Live browser visual critique & self-fix' },
+      { id: 'deepseek-harness', role: '插件化评估器与测试反馈回路', roleEn: 'Pluggable evaluator & test feedback loops' },
+    ],
   },
   {
     id: 'orchestrator',
@@ -136,6 +167,12 @@ export const paradigms = [
     signal: '子任务由主控现场决定，并可独立并行完成',
     signalEn: 'Work decomposes into independent slices that benefit from separate context windows',
     stats: [84, 94, 48],
+    platforms: [
+      { id: 'google-antigravity', role: 'Subagents 与 Swarm 主控并行编排', roleEn: 'Subagents & Swarm orchestrator dispatch' },
+      { id: 'claude-desktop', role: 'Agent Teams 与隔离子代理并行协作', roleEn: 'Agent Teams & isolated parallel subagents' },
+      { id: 'agentscope', role: 'Python / Java 2.0 多智能体消息编排', roleEn: 'Python & Java 2.0 multi-agent orchestration' },
+      { id: 'workbuddy', role: 'Agent Teams 多角色分工与检查点', roleEn: 'Agent Teams parallel delegation & checkpoints' },
+    ],
   },
   {
     id: 'persistent',
@@ -159,6 +196,14 @@ export const paradigms = [
     signal: '完成标准、持久状态和停止条件缺一不可',
     signalEn: 'Execution spans external events, schedules, or human-in-the-loop approvals',
     stats: [88, 88, 62],
+    platforms: [
+      { id: 'langgraph', role: 'Durable Checkpointer 跨天断点持久化', roleEn: 'Durable thread checkpointing & resume' },
+      { id: 'openclaw', role: '7×24 常驻后台 Gateway 与聊天事件唤醒', roleEn: '24/7 background Gateway & chat triggers' },
+      { id: 'hermes', role: 'Cron Inbox 定时收件箱与多平台网关', roleEn: 'Cron Inbox schedules & messaging gateways' },
+      { id: 'muse', role: '每用户隔离云端 Secure VM 后台常驻代办', roleEn: 'Per-user Secure VM background errands' },
+      { id: 'today', role: '跨会话长期记忆与日程事件主动触发', roleEn: 'Cross-session memory & proactive triggers' },
+      { id: 'grokbot', role: '多角色常驻定时例程与实时流触发', roleEn: 'Scheduled multi-bot routines & live streams' },
+    ],
   },
 ];
 

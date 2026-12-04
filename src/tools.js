@@ -243,6 +243,7 @@ export function createToolsExplorer({ onOpenManual } = {}) {
 
   render();
   return {
+    openDetail,
     closeDetail,
     clearActive() { activeToolId = null; },
     get isDetailOpen() { return !modal.hidden; },

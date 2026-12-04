@@ -166,7 +166,7 @@ export const toolCheatsheets = {
   muse: {
     docUrl: 'https://meta.ai',
     commands: [
-      { cmd: '无独立命令行（云端 Secure VM 托管）', desc: '通过 Meta Muse App / Web / WhatsApp 触发后台常驻代理与人工审批流', descEn: 'Managed cloud VM personal agent triggered via App, Web, or WhatsApp' },
+      { cmd: '无独立命令行（云端 Secure VM 托管）', desc: '通过 Muse App / Web / WhatsApp 触发后台常驻助手与人工审批流', descEn: 'Managed cloud VM personal agent triggered via App, Web, or WhatsApp' },
     ],
     shortcuts: [
       { action: '新建主任务或侧边子对话', actionEn: 'New Task / Side Chat', mac: '⌘ K', win: 'Ctrl + K', platform: 'Web' },

@@ -10,8 +10,8 @@ import { buildParadigmModel } from './models.js';
 import { addPacket, darkMetal, makeAnnotation, makeCore, makePedestal, makeRing, makeTrack } from './primitives.js';
 import { sceneAnnotations } from '../data/paradigms.js';
 
-const OVERVIEW_POSITION = new THREE.Vector3(-3.8, 11.4, 16.6);
-const OVERVIEW_TARGET = new THREE.Vector3(-3.8, 0.1, 0);
+const OVERVIEW_POSITION = new THREE.Vector3(0, 11.4, 16.8);
+const OVERVIEW_TARGET = new THREE.Vector3(0, 0.1, 0);
 
 function createStars() {
   const count = 1100;
@@ -43,10 +43,10 @@ function createLightDialTexture() {
   canvas.height = 512;
   const ctx = canvas.getContext('2d');
   const gradient = ctx.createRadialGradient(256, 256, 18, 256, 256, 256);
-  gradient.addColorStop(0, 'rgba(252, 253, 251, 0.96)');
-  gradient.addColorStop(0.58, 'rgba(239, 243, 240, 0.92)');
-  gradient.addColorStop(0.84, 'rgba(226, 233, 229, 0.65)');
-  gradient.addColorStop(1, 'rgba(226, 233, 229, 0)');
+  gradient.addColorStop(0, 'rgba(252, 249, 244, 0.96)');
+  gradient.addColorStop(0.58, 'rgba(242, 237, 228, 0.90)');
+  gradient.addColorStop(0.84, 'rgba(232, 225, 214, 0.58)');
+  gradient.addColorStop(1, 'rgba(232, 225, 214, 0)');
   ctx.fillStyle = gradient;
   ctx.fillRect(0, 0, 512, 512);
   const texture = new THREE.CanvasTexture(canvas);
@@ -161,15 +161,15 @@ function createCenterpiece() {
 function toLightSignalColor(sourceColor) {
   const hsl = sourceColor.getHSL({ h: 0, s: 0, l: 0 });
   if (hsl.s < 0.16 && hsl.l > 0.76) {
-    return new THREE.Color('#0c7f92');
+    return new THREE.Color('#1f595e');
   }
   if (hsl.s < 0.16) {
-    return new THREE.Color().setHSL(0.54, 0.14, THREE.MathUtils.clamp(0.42 + (hsl.l - 0.25) * 0.25, 0.36, 0.56));
+    return new THREE.Color().setHSL(0.1, 0.12, THREE.MathUtils.clamp(0.42 + (hsl.l - 0.25) * 0.25, 0.36, 0.54));
   }
   return new THREE.Color().setHSL(
     hsl.h,
-    Math.min(0.82, Math.max(hsl.s * 1.35, 0.46)),
-    THREE.MathUtils.clamp(hsl.l * 0.58, 0.3, 0.43),
+    Math.min(0.66, Math.max(hsl.s * 1.12, 0.36)),
+    THREE.MathUtils.clamp(hsl.l * 0.56, 0.28, 0.42),
   );
 }
 
@@ -199,13 +199,15 @@ export function createUniverse(container, paradigms, onSelect) {
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.enableDamping = true;
   controls.dampingFactor = 0.06;
-  controls.enablePan = false;
+  controls.enablePan = true;
+  controls.screenSpacePanning = true;
+  controls.panSpeed = 0.65;
   controls.minDistance = 4;
   controls.maxDistance = 110;
   controls.minPolarAngle = 0.35;
   controls.maxPolarAngle = Math.PI / 2.08;
-  controls.rotateSpeed = 0.55;
-  controls.zoomSpeed = 0.7;
+  controls.rotateSpeed = 0.58;
+  controls.zoomSpeed = 0.72;
 
   const composer = new EffectComposer(renderer);
   composer.addPass(new RenderPass(scene, camera));
@@ -302,8 +304,27 @@ export function createUniverse(container, paradigms, onSelect) {
   let bloomScale = 1;
   let linkBaseOpacity = 0.1;
   let speed = 1;
+  let simBoost = 1;
   let simulationTime = 0;
   let previousTime = performance.now();
+  let currentViewOffsetRatio = window.innerWidth < 920 ? 0 : -0.145;
+  let targetViewOffsetRatio = currentViewOffsetRatio;
+
+  function applyCameraViewOffset() {
+    const width = container.clientWidth;
+    const height = container.clientHeight;
+    if (!width || !height) return;
+    if (Math.abs(currentViewOffsetRatio) < 0.0004) {
+      camera.clearViewOffset();
+    } else {
+      camera.setViewOffset(width, height, Math.round(currentViewOffsetRatio * width), 0, width, height);
+    }
+  }
+
+  function computeTargetViewOffsetRatio() {
+    if (window.innerWidth < 920) return 0;
+    return selectedId ? 0.13 : -0.145;
+  }
 
   function updatePointer(event) {
     const rect = renderer.domElement.getBoundingClientRect();
@@ -351,14 +372,13 @@ export function createUniverse(container, paradigms, onSelect) {
 
   function getOverviewPose() {
     if (window.innerWidth < 920) {
-      return { position: new THREE.Vector3(0, 32, 42), target: new THREE.Vector3(0, 0.4, 0) };
+      return { position: new THREE.Vector3(0, 32, 42), target: new THREE.Vector3(0, 0.3, 0) };
     }
     const aspect = container.clientWidth / container.clientHeight;
-    const fit = Math.max(1, 1.55 / aspect);
-    const shiftX = -3.8 * Math.min(1.15, aspect / 1.55);
+    const fit = Math.max(1, 1.52 / aspect);
     return {
-      position: new THREE.Vector3(shiftX, OVERVIEW_POSITION.y * fit, OVERVIEW_POSITION.z * fit),
-      target: new THREE.Vector3(shiftX, OVERVIEW_TARGET.y, 0),
+      position: new THREE.Vector3(0, OVERVIEW_POSITION.y * fit, OVERVIEW_POSITION.z * fit),
+      target: OVERVIEW_TARGET.clone(),
     };
   }
 
@@ -366,6 +386,7 @@ export function createUniverse(container, paradigms, onSelect) {
     const pod = pods.get(id);
     if (!pod) return;
     selectedId = id;
+    targetViewOffsetRatio = computeTargetViewOffsetRatio();
     pods.forEach((entry, key) => {
       entry.scaleTarget = key === id ? 1.28 : 0.82;
       entry.labelElement.classList.toggle('active', key === id);
@@ -375,13 +396,14 @@ export function createUniverse(container, paradigms, onSelect) {
       });
     });
     const mobile = window.innerWidth < 860;
-    const target = pod.group.position.clone().add(new THREE.Vector3(mobile ? 0 : 0.65, mobile ? -1.05 : 0.68, 0));
-    const offset = new THREE.Vector3(4.7, 4.5, 6.5).normalize().multiplyScalar(mobile ? 14 : 8.5);
+    const target = pod.group.position.clone().add(new THREE.Vector3(0, mobile ? -0.9 : 0.65, 0));
+    const offset = new THREE.Vector3(4.5, 4.4, 6.4).normalize().multiplyScalar(mobile ? 14 : 8.5);
     moveCamera(target.clone().add(offset), target);
   }
 
   function overview() {
     selectedId = null;
+    targetViewOffsetRatio = computeTargetViewOffsetRatio();
     pods.forEach((entry) => {
       entry.scaleTarget = 1;
       entry.labelElement.classList.remove('active');
@@ -409,96 +431,96 @@ export function createUniverse(container, paradigms, onSelect) {
 
       const role = material.userData.role;
       if (role === 'shadow') {
-        material.color.set('#1c333b');
-        material.opacity = 0.13;
+        material.color.set('#2b241c');
+        material.opacity = 0.12;
         return;
       }
       if (role === 'housing') {
         const hsl = state.color.getHSL({ h: 0, s: 0, l: 0 });
         if (hsl.s > 0.2 && (hsl.h > 0.85 || hsl.h < 0.08)) {
-          material.color.set('#ead3d7');
+          material.color.set('#ead9d6');
         } else {
-          const mappedL = THREE.MathUtils.clamp(0.79 + hsl.l * 0.52, 0.81, 0.93);
-          material.color.setHSL(0.45, 0.07, mappedL);
+          const mappedL = THREE.MathUtils.clamp(0.81 + hsl.l * 0.46, 0.83, 0.93);
+          material.color.setHSL(0.11, 0.14, mappedL);
         }
-        material.roughness = 0.44;
-        material.metalness = 0.16;
+        material.roughness = 0.56;
+        material.metalness = 0.08;
         return;
       }
       if (role === 'plate') {
-        material.color.set('#eef2ef');
-        material.roughness = 0.3;
-        material.metalness = 0.35;
+        material.color.set('#f2eee5');
+        material.roughness = 0.42;
+        material.metalness = 0.22;
         return;
       }
       if (role === 'brass') {
-        material.color.set('#bc9653');
-        material.roughness = 0.32;
-        material.metalness = 0.65;
+        material.color.set('#a88048');
+        material.roughness = 0.36;
+        material.metalness = 0.62;
         return;
       }
       if (role === 'bolt') {
-        material.color.set('#96a5ab');
-        material.roughness = 0.28;
-        material.metalness = 0.68;
+        material.color.set('#969086');
+        material.roughness = 0.34;
+        material.metalness = 0.58;
         return;
       }
       if (role === 'slot') {
-        material.color.set('#5f7076');
+        material.color.set('#6b655c');
         return;
       }
       if (role === 'node-body') {
-        const accent = toLightSignalColor(new THREE.Color(material.userData.accent || '#5ac8d8'));
-        material.color.set('#f6f8f6').lerp(accent, 0.24);
+        const accent = toLightSignalColor(new THREE.Color(material.userData.accent || '#1f595e'));
+        material.color.set('#f7f4ed').lerp(accent, 0.22);
         material.emissive.copy(accent);
-        material.emissiveIntensity = 0.06;
-        material.roughness = 0.28;
-        material.metalness = 0.12;
+        material.emissiveIntensity = 0.05;
+        material.roughness = 0.38;
+        material.metalness = 0.08;
         return;
       }
       if (role === 'glass') {
         const accent = toLightSignalColor(state.color);
-        material.color.copy(accent).lerp(new THREE.Color('#ffffff'), 0.32);
+        material.color.copy(accent).lerp(new THREE.Color('#faf8f2'), 0.34);
         material.emissive.copy(accent);
-        material.emissiveIntensity = 0.05;
-        material.opacity = 0.26;
-        material.roughness = 0.14;
+        material.emissiveIntensity = 0.04;
+        material.opacity = 0.24;
+        material.roughness = 0.18;
         material.metalness = 0.04;
-        material.transmission = 0.36;
+        material.transmission = 0.32;
         return;
       }
       if (role === 'glow') {
         const signal = toLightSignalColor(state.color);
         material.color.copy(signal);
         material.emissive.copy(signal);
-        material.emissiveIntensity = Math.min(0.32, state.emissiveIntensity * 0.18);
-        material.roughness = 0.26;
-        material.metalness = 0.18;
+        material.emissiveIntensity = Math.min(0.28, state.emissiveIntensity * 0.16);
+        material.roughness = 0.34;
+        material.metalness = 0.14;
         return;
       }
       if (role === 'halo') {
         const signal = toLightSignalColor(state.color);
         material.color.copy(signal);
-        material.opacity = Math.min(0.08, state.opacity * 0.9);
+        material.opacity = Math.min(0.07, state.opacity * 0.85);
         return;
       }
       if (role === 'ground-ring-major') {
-        material.color.set('#0e7c90');
-        material.opacity = 0.26;
+        material.color.set('#8c6b3f');
+        material.opacity = 0.28;
         return;
       }
       if (role === 'ground-ring') {
-        material.color.set('#6e858c');
-        material.opacity = 0.2;
+        material.color.set('#8a8275');
+        material.opacity = 0.19;
         return;
       }
       if (role === 'ground-spoke') {
-        material.color.set('#7a9097');
-        material.opacity = 0.18;
+        material.color.set('#968e80');
+        material.opacity = 0.17;
         return;
       }
       if (role === 'runtime-link') {
-        material.color.set('#0e7c90');
+        material.color.set('#1f595e');
         material.opacity = 0.26;
         return;
       }
@@ -516,13 +538,13 @@ export function createUniverse(container, paradigms, onSelect) {
       renderer.setClearColor(0x000000, 0);
       ground.userData.darkDisk.visible = false;
       ground.userData.lightDisk.visible = true;
-      hemiLight.color.set('#ffffff');
-      hemiLight.groundColor.set('#dce4e0');
-      hemiLight.intensity = 1.35;
-      keyLight.color.set('#fffbf2');
-      keyLight.intensity = 1.95;
-      rimLight.color.set('#86bfd0');
-      rimLight.intensity = 1.05;
+      hemiLight.color.set('#fffcf6');
+      hemiLight.groundColor.set('#dfd7ca');
+      hemiLight.intensity = 1.32;
+      keyLight.color.set('#fff8ec');
+      keyLight.intensity = 1.9;
+      rimLight.color.set('#96b2b0');
+      rimLight.intensity = 0.95;
       stars.material.opacity = 0.15;
       bloom.enabled = false;
       bloomScale = 0;
@@ -570,7 +592,9 @@ export function createUniverse(container, paradigms, onSelect) {
     if (!width || !height) return;
     camera.aspect = width / height;
     camera.fov = window.innerWidth < 860 ? 52 : 42;
-    camera.updateProjectionMatrix();
+    targetViewOffsetRatio = computeTargetViewOffsetRatio();
+    currentViewOffsetRatio = targetViewOffsetRatio;
+    applyCameraViewOffset();
     renderer.setSize(width, height);
     labelRenderer.setSize(width, height);
     composer.setSize(width, height);
@@ -596,7 +620,7 @@ export function createUniverse(container, paradigms, onSelect) {
       requestAnimationFrame(animate);
       return;
     }
-    if (playing) simulationTime += delta * speed;
+    if (playing) simulationTime += delta * speed * simBoost;
     centerpiece.update(simulationTime);
     runtimeLinks.forEach((link) => {
       link.updateOut(simulationTime);
@@ -622,6 +646,10 @@ export function createUniverse(container, paradigms, onSelect) {
         controls.enabled = true;
       }
     }
+    if (Math.abs(currentViewOffsetRatio - targetViewOffsetRatio) > 0.0004) {
+      currentViewOffsetRatio = THREE.MathUtils.lerp(currentViewOffsetRatio, targetViewOffsetRatio, 0.08);
+      applyCameraViewOffset();
+    }
     controls.update();
     if (currentTheme === 'light') {
       const targetExposure = selectedId ? 0.98 : 1.04;
@@ -640,7 +668,7 @@ export function createUniverse(container, paradigms, onSelect) {
   camera.fov = window.innerWidth < 860 ? 52 : 42;
   camera.position.copy(initialView.position);
   controls.target.copy(initialView.target);
-  camera.updateProjectionMatrix();
+  applyCameraViewOffset();
   controls.update();
   requestAnimationFrame(animate);
 
@@ -652,6 +680,7 @@ export function createUniverse(container, paradigms, onSelect) {
     setTheme,
     setLang,
     setSpeed(value) { speed = value; },
+    setSimulationBoost(activeBoost) { simBoost = activeBoost ? 2.15 : 1; },
     get playing() { return playing; },
     get selectedId() { return selectedId; },
   };

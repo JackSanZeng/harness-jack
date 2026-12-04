@@ -1,0 +1,127 @@
+export const perkCategories = {
+  zh: { all: '全部福利', limited: '限时掉落', freeTier: '官方长期免费额度' },
+  en: { all: 'All Perks', limited: 'Limited Drop', freeTier: 'Official Free Tiers' },
+};
+
+export const perks = [
+  {
+    id: 'stepcode-step5-drop',
+    logoId: 'stepcode',
+    category: 'limited',
+    color: '#6b5ce7',
+    badge: '限时惊喜掉落',
+    badgeEn: 'LIMITED SURPRISE DROP',
+    title: 'StepCode + Step 5 惊喜掉落',
+    titleEn: 'StepCode + Step 5 Surprise Credit Drop',
+    reward: '200,000,000 credits',
+    platform: 'Step Code 桌面端',
+    platformEn: 'Step Code Desktop App',
+    validFrom: '2026-12-04',
+    validUntil: '2026-12-06 23:59 (UTC+8)',
+    expiresAt: '2026-12-06T23:59:59+08:00',
+    evidence: 'Step Code 桌面端客户端内弹窗实拍凭证（页面直接展示 200,000,000 credits 领取券与 12月6日 23:59 北京时间截止说明）',
+    evidenceEn: 'Verified directly from the in-app Step Code Desktop drop modal screenshot showing 200,000,000 credits valid until Dec 6, 23:59 UTC+8.',
+    proofImage: '/previews/perk-step5.jpg',
+    sourceUrl: 'https://platform.stepfun.ai',
+    sourceLabel: 'StepFun 开放平台 / Step Code',
+    sourceLabelEn: 'StepFun Platform / Step Code',
+    howToClaim: '下载并打开 Step Code 桌面端客户端登录账号，弹窗出现「Step 5 惊喜掉落」条形码卡片后点击「领取」即可到账，直接用于 Step 5（1M 上下文）编码任务。',
+    howToClaimEn: 'Open and sign in to the Step Code Desktop app; click "Claim" on the Step 5 Surprise Drop modal card to credit your account for Step 5 coding tasks.',
+  },
+  {
+    id: 'gemini-cli-free-tier',
+    logoId: 'gemini',
+    category: 'freeTier',
+    color: '#2c689c',
+    badge: '官方开发者额度',
+    badgeEn: 'OFFICIAL DEV QUOTA',
+    title: 'Gemini CLI & Google AI Studio 免费额度',
+    titleEn: 'Gemini CLI & Google AI Studio Free Tier',
+    reward: '最高 1,000 次请求 / 天',
+    rewardEn: 'Up to 1,000 req / day',
+    platform: 'Gemini CLI / Google AI Studio',
+    platformEn: 'Gemini CLI / Google AI Studio',
+    validFrom: '长期开放（按太平洋时间午夜每日重置）',
+    validFromEn: 'Ongoing (Resets daily at midnight PT)',
+    validUntil: '以 Google 官方配额文档实时公告为准',
+    validUntilEn: 'Subject to live Google official quota policy',
+    expiresAt: null,
+    evidence: 'Google Gemini CLI 与 Google AI Studio 官方速率限制与免费层级文档（个人 Google 账号登录即可获得每日免费调用配额，具体 RPM/RPD 依模型档位而定）',
+    evidenceEn: 'Documented in official Gemini CLI & Google AI Studio rate-limit docs (personal Google account login grants daily free tier; RPM/RPD varies by model tier).',
+    proofImage: null,
+    sourceUrl: 'https://ai.google.dev/gemini-api/docs/rate-limits',
+    sourceLabel: 'Google AI 开发者官方文档',
+    sourceLabelEn: 'Official Google AI Rate Limits Docs',
+    howToClaim: '使用个人 Google 账号登录 Google AI Studio 获取免费 API Key，或在终端运行 Gemini CLI 完成 OAuth 登录后自动激活每日免费配额。',
+    howToClaimEn: 'Sign in to Google AI Studio for an unpaid API key or authenticate Gemini CLI with a personal Google account to activate the daily allowance.',
+  },
+  {
+    id: 'github-copilot-free',
+    logoId: 'chatgpt',
+    category: 'freeTier',
+    color: '#1e7861',
+    badge: '个人开发者免费版',
+    badgeEn: 'INDIVIDUAL FREE PLAN',
+    title: 'GitHub Copilot Free 个人免费计划',
+    titleEn: 'GitHub Copilot Free Plan ($0)',
+    reward: '免费月度补全 & 对话额度',
+    rewardEn: 'Monthly Free Completions & Chat',
+    platform: 'GitHub / VS Code / CLI',
+    platformEn: 'GitHub / VS Code / CLI',
+    validFrom: '长期开放（按自然月重置）',
+    validFromEn: 'Ongoing (Monthly cycle reset)',
+    validUntil: '以 GitHub Copilot 官方定价页公告为准',
+    validUntilEn: 'Subject to official GitHub pricing terms',
+    expiresAt: null,
+    evidence: 'GitHub 官方 Copilot 免费版说明页（面向无组织/企业席位的个人 GitHub 开发者，默认采用 Auto 模型路由与受限月度额度）',
+    evidenceEn: 'Verified via official GitHub Copilot plans page for individual developers (Auto model selection with constrained monthly completion & chat allowance).',
+    proofImage: null,
+    sourceUrl: 'https://github.com/features/copilot/plans',
+    sourceLabel: 'GitHub Copilot 官方定价文档',
+    sourceLabelEn: 'Official GitHub Copilot Plans',
+    howToClaim: '使用个人 GitHub 账号在 VS Code 或 GitHub 网页端启用 Copilot Free 即可零费用体验行内补全与轻量对话。',
+    howToClaimEn: 'Enable Copilot Free directly in VS Code or github.com using an eligible personal GitHub account.',
+  },
+  {
+    id: 'openrouter-free-models',
+    logoId: 'opencode',
+    category: 'freeTier',
+    color: '#1f595e',
+    badge: '多模型路由免费池',
+    badgeEn: 'FREE MODEL ROUTER',
+    title: 'OpenRouter 官方 `:free` 免费模型池',
+    titleEn: 'OpenRouter Official `:free` Model Pool',
+    reward: '多款开源前沿模型 $0 调用',
+    rewardEn: '$0 Access to Selected Open Models',
+    platform: 'OpenCode / Hermes / OpenClaw / API',
+    platformEn: 'OpenCode / Hermes / OpenClaw / API',
+    validFrom: '长期开放（受官方每日请求上限约束）',
+    validFromEn: 'Ongoing (Subject to daily rate caps)',
+    validUntil: '各 `:free` 模型上下线以 OpenRouter 实时列表为准',
+    validUntilEn: 'Active `:free` endpoints vary per live catalog',
+    expiresAt: null,
+    evidence: 'OpenRouter 官方模型目录与 Limits 文档，所有后缀为 `:free` 的端点均标价 $0/M tokens，可直接填入兼容 OpenAI 协议的 CLI Harness',
+    evidenceEn: 'Verified via OpenRouter official Models & Limits docs: endpoints suffixed with `:free` cost $0/M tokens and plug straight into OpenAI-compatible CLIs.',
+    proofImage: null,
+    sourceUrl: 'https://openrouter.ai/models?max_price=0',
+    sourceLabel: 'OpenRouter 官方免费模型目录',
+    sourceLabelEn: 'OpenRouter Official Free Catalog',
+    howToClaim: '注册 OpenRouter 账号创建 API Key，在 OpenCode、Hermes Agent 或 Dify 中将模型设为任意带 `:free` 后缀的端点即可体验。',
+    howToClaimEn: 'Create an OpenRouter API key and point OpenCode, Hermes Agent, or Dify to any `:free` model ID.',
+  },
+];
+
+export function getPerkStatus(perk, now = new Date()) {
+  if (!perk.expiresAt) {
+    return { code: 'ongoing', zh: '官方长期有效', en: 'Ongoing Official' };
+  }
+  const end = new Date(perk.expiresAt);
+  const diffHours = (end.getTime() - now.getTime()) / (1000 * 60 * 60);
+  if (diffHours <= 0) {
+    return { code: 'expired', zh: '已截止', en: 'Expired' };
+  }
+  if (diffHours <= 72) {
+    return { code: 'urgent', zh: '进行中 · 即将截止', en: 'Live · Ending Soon' };
+  }
+  return { code: 'live', zh: '进行中', en: 'Live Now' };
+}

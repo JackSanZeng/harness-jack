@@ -1,6 +1,7 @@
 import { benchmarks, benchmarkCategories } from './data/benchmarks.js';
 import { skills, skillCategories, papers, paperCategories } from './data/ecosystem.js';
 import { modelFamilies, modelCategories } from './data/models.js';
+import { perks, perkCategories, getPerkStatus } from './data/perks.js';
 import { paradigms } from './data/paradigms.js';
 import { renderToolLogo } from './data/logos.js';
 import { getLang, onLangChange, pick, uiText } from './data/i18n.js';
@@ -17,35 +18,62 @@ function copyTextWithFeedback(button, text) {
   }, 1500);
 }
 
-function renderShowcaseSlot(skill, expanded = false) {
-  const t = uiText[getLang()];
-  const hint = pick(skill.previewHint, skill.previewHintEn);
-  if (skill.previewImage) {
-    return `
-      <figure class="skill-showcase-slot ${expanded ? 'is-expanded' : ''} has-image">
-        <img src="${skill.previewImage}" alt="${skill.name} output preview" loading="lazy" />
-        <figcaption>${hint}</figcaption>
-      </figure>
-    `;
-  }
+function renderBeforeAfterCompare(skill, expanded = false) {
+  const isEn = getLang() === 'en';
+  const beforeText = pick(skill.before, skill.beforeEn);
+  const afterText = pick(skill.after, skill.afterEn);
+  const samplePrompt = pick(skill.samplePrompt, skill.samplePromptEn);
+  const matchedBench = benchmarks.find((b) => b.id === skill.sampleBenchmarkId);
+  const paradigmId = matchedBench?.paradigmId || 'evaluator';
+
   return `
-    <div class="skill-showcase-slot ${expanded ? 'is-expanded' : ''}" role="img" aria-label="${hint}">
-      <div class="showcase-reticle" aria-hidden="true"><i></i><span>16 : 10 PREVIEW SLOT</span><i></i></div>
-      <strong>${hint}</strong>
-      <small>${t.ecoSlotPending}</small>
-      <code>public${skill.previewSlot}</code>
+    <div class="skill-compare-box ${expanded ? 'is-expanded' : ''}">
+      <div class="skill-compare-head">
+        <span class="compare-kicker">${isEn ? 'BEFORE vs AFTER SKILL' : '挂载前 / 挂载后 效果对比'}</span>
+        ${samplePrompt ? `
+          <button type="button" class="compare-sim-btn" data-simulate-prompt="${encodeURIComponent(samplePrompt)}" data-simulate-paradigm="${paradigmId}">
+            ▶ ${isEn ? 'Simulate Sample' : '用样例模拟效果'}
+          </button>
+        ` : ''}
+      </div>
+      ${samplePrompt ? `<p class="compare-sample-ref">${isEn ? 'Sample:' : '测试样例：'}“${samplePrompt}”</p>` : ''}
+      <div class="skill-compare-grid">
+        <div class="compare-col is-before">
+          <div class="compare-col-top">
+            <span>BEFORE · ${isEn ? 'Raw Agent' : '使用前（裸跑）'}</span>
+            ${skill.beforeMetric ? `<i>${skill.beforeMetric}</i>` : ''}
+          </div>
+          <p>${beforeText}</p>
+        </div>
+        <div class="compare-col is-after">
+          <div class="compare-col-top">
+            <span>AFTER · + ${skill.name}</span>
+            ${skill.afterMetric ? `<i>${skill.afterMetric}</i>` : ''}
+          </div>
+          <p>${afterText}</p>
+        </div>
+      </div>
     </div>
   `;
 }
 
-export function createAtlasModules({ onJumpParadigm, onOpenSharedDrawer }) {
+export function createAtlasModules({ onJumpParadigm, onSimulateBenchmark, onOpenSharedDrawer }) {
   const modal = document.querySelector('#tool-modal');
   const detail = document.querySelector('#tool-detail-content');
   let modelCat = 'all';
+  let perkCat = 'all';
   let benchCat = 'all';
   let ecoCat = 'all';
   let paperCat = 'all';
   let activeDrawer = null;
+
+  const modelLogoMap = {
+    'gemini-4': 'gemini',
+    'glm-5': 'zhipu',
+    'kimi-k3': 'kimi',
+    'doubao-seed': 'doubao-work',
+    'step-5': 'stepcode',
+  };
 
   function renderModels() {
     const lang = getLang();
@@ -67,18 +95,11 @@ export function createAtlasModules({ onJumpParadigm, onOpenSharedDrawer }) {
     });
     document.querySelector('#models-count').textContent = `${String(list.length).padStart(2, '0')} FAMILIES`;
 
-    const logoMap = {
-      'gemini-4': 'gemini',
-      'glm-5': 'zhipu',
-      'kimi-k3': 'kimi',
-      'doubao-seed': 'doubao',
-    };
-
     document.querySelector('#models-grid').innerHTML = list.map((item) => {
       const name = pick(item.name, item.nameEn);
       const tagline = pick(item.tagline, item.taglineEn);
       const weightTag = item.openWeight ? t.modelOpenWeight : t.modelClosedWeight;
-      const logoKey = logoMap[item.id] || item.logoId;
+      const logoKey = modelLogoMap[item.id] || item.logoId;
       return `
         <article class="model-card" style="--tool-color: ${item.color}" data-model-id="${item.id}">
           <div class="tool-card-top">
@@ -105,6 +126,70 @@ export function createAtlasModules({ onJumpParadigm, onOpenSharedDrawer }) {
     }).join('');
   }
 
+  function renderPerks() {
+    const lang = getLang();
+    const t = uiText[lang];
+    const cats = perkCategories[lang];
+    document.querySelector('#perks-kicker').textContent = t.perksKicker;
+    document.querySelector('#perks-title-main').textContent = t.perksTitleMain;
+    document.querySelector('#perks-title-accent').textContent = t.perksTitleAccent;
+    document.querySelector('#perks-subtitle').textContent = t.perksSubtitle;
+
+    document.querySelector('#perks-filters').innerHTML = Object.entries(cats).map(([k, v]) => `
+      <button class="${perkCat === k ? 'active' : ''}" data-perk-cat="${k}" aria-pressed="${perkCat === k}">${v}</button>
+    `).join('');
+
+    const list = perks.filter((p) => perkCat === 'all' || p.category === perkCat);
+    document.querySelector('#perks-count').textContent = `${String(list.length).padStart(2, '0')} VERIFIED OFFERS`;
+
+    document.querySelector('#perks-grid').innerHTML = list.map((perk) => {
+      const status = getPerkStatus(perk);
+      const statusText = lang === 'en' ? status.en : status.zh;
+      const title = pick(perk.title, perk.titleEn);
+      const reward = pick(perk.reward, perk.rewardEn);
+      const platform = pick(perk.platform, perk.platformEn);
+      const validFrom = pick(perk.validFrom, perk.validFromEn);
+      const validUntil = pick(perk.validUntil, perk.validUntilEn);
+      const evidence = pick(perk.evidence, perk.evidenceEn);
+
+      return `
+        <article class="perk-card" style="--tool-color: ${perk.color}" data-perk-id="${perk.id}">
+          <div class="tool-card-top">
+            <span class="tool-mark tool-logo-box" aria-hidden="true">${renderToolLogo(perk.logoId, 'PK')}</span>
+            <span class="tool-top-right">
+              <span class="perk-status-pill is-${status.code}">${statusText}</span>
+            </span>
+          </div>
+          <div class="perk-card-head">
+            <p class="perk-badge-kicker">${pick(perk.badge, perk.badgeEn)}</p>
+            <h3>${title}</h3>
+            <p class="perk-reward-figure">${reward}</p>
+          </div>
+          <dl class="perk-meta-list">
+            <div><dt>${t.perkPlatformLabel}</dt><dd>${platform}</dd></div>
+            <div><dt>${t.perkValidityLabel}</dt><dd><code>${validFrom}</code> → <code>${validUntil}</code></dd></div>
+          </dl>
+          ${perk.proofImage ? `
+            <figure class="perk-proof-thumb">
+              <img src="${perk.proofImage}" alt="${title}" loading="lazy" />
+              <figcaption>${lang === 'en' ? 'Verified in-app screenshot' : '实拍活动弹窗凭证（点击查看高清详情）'}</figcaption>
+            </figure>
+          ` : ''}
+          <div class="perk-evidence-note">
+            <span>${t.perkEvidenceLabel}</span>
+            <p>${evidence}</p>
+          </div>
+          <div class="eco-card-footer">
+            <a class="mini-action-btn" href="${perk.sourceUrl}" target="_blank" rel="noopener noreferrer">${t.perkSourceBtn} ↗</a>
+            <button type="button" class="bench-detail-trigger" data-open-perk="${perk.id}">
+              <span>${lang === 'en' ? 'Details' : '领取详情'}</span><i aria-hidden="true">→</i>
+            </button>
+          </div>
+        </article>
+      `;
+    }).join('');
+  }
+
   function renderBenchmarks() {
     const lang = getLang();
     const t = uiText[lang];
@@ -118,16 +203,51 @@ export function createAtlasModules({ onJumpParadigm, onOpenSharedDrawer }) {
       <button class="${benchCat === k ? 'active' : ''}" data-bench-cat="${k}" aria-pressed="${benchCat === k}">${v}</button>
     `).join('');
 
-    const list = benchmarks.filter((b) => benchCat === 'all' || b.category === benchCat);
-    document.querySelector('#bench-count').textContent = `${String(list.length).padStart(2, '0')} PROMPTS`;
+    const list = benchmarks.filter((b) => {
+      if (benchCat === 'all') return true;
+      if (benchCat === 'casual') return b.kind === 'casual';
+      if (benchCat === 'official') return b.kind === 'official';
+      return b.category === benchCat;
+    });
+    document.querySelector('#bench-count').textContent = `${String(list.length).padStart(2, '0')} ITEMS`;
+
     document.querySelector('#bench-grid').innerHTML = list.map((item) => {
       const title = pick(item.title, item.titleEn);
-      const prompt = pick(item.prompt, item.promptEn);
       const pLabel = pick(item.paradigmLabel, item.paradigmLabelEn);
+      const isOfficial = item.kind === 'official';
+
+      if (isOfficial) {
+        const metric = pick(item.metric, item.metricEn);
+        const evalMethod = pick(item.evalMethod, item.evalMethodEn);
+        return `
+          <article class="bench-card is-official" style="--tool-color: ${item.color}" data-bench-id="${item.id}">
+            <div class="bench-card-head">
+              <span class="bench-type-tag is-official">${t.benchTypeOfficial} · ${item.org}</span>
+              <button type="button" class="paradigm-jump-chip" data-jump-paradigm="${item.paradigmId}" title="${t.jumpParadigm}">
+                ${pLabel} ↗
+              </button>
+            </div>
+            <h3 class="bench-card-title">${title}</h3>
+            <div class="bench-official-metric">
+              <span>${t.benchOfficialMetric}</span>
+              <strong>${metric}</strong>
+            </div>
+            <p class="bench-official-method">${evalMethod}</p>
+            <div class="bench-card-actions">
+              <a class="mini-action-btn" href="${item.officialUrl}" target="_blank" rel="noopener noreferrer">${t.benchOfficialBtn} ↗</a>
+              <button type="button" class="bench-detail-trigger" data-open-bench="${item.id}">
+                <span>${lang === 'en' ? 'Protocol' : '评测细则'}</span><i aria-hidden="true">→</i>
+              </button>
+            </div>
+          </article>
+        `;
+      }
+
+      const prompt = pick(item.prompt, item.promptEn);
       return `
-        <article class="bench-card" style="--tool-color: ${item.color}" data-bench-id="${item.id}">
+        <article class="bench-card is-casual" style="--tool-color: ${item.color}" data-bench-id="${item.id}">
           <div class="bench-card-head">
-            <span class="bench-code">${item.code}</span>
+            <span class="bench-type-tag is-casual">${t.benchTypeCasual} · ${item.code}</span>
             <button type="button" class="paradigm-jump-chip" data-jump-paradigm="${item.paradigmId}" title="${t.jumpParadigm}">
               ${pLabel} ↗
             </button>
@@ -135,9 +255,14 @@ export function createAtlasModules({ onJumpParadigm, onOpenSharedDrawer }) {
           <h3 class="bench-card-title">${title}</h3>
           <blockquote class="bench-prompt-box">“${prompt}”</blockquote>
           <div class="bench-card-actions">
-            <button type="button" class="mini-action-btn" data-copy-prompt="${item.id}">${t.copyBtn}</button>
+            <div class="bench-btn-group">
+              <button type="button" class="mini-action-btn" data-copy-prompt="${item.id}">${t.copyBtn}</button>
+              <button type="button" class="mini-action-btn is-sim" data-simulate-prompt="${encodeURIComponent(prompt)}" data-simulate-paradigm="${item.paradigmId}">
+                ▶ ${t.benchSimulateBtn}
+              </button>
+            </div>
             <button type="button" class="bench-detail-trigger" data-open-bench="${item.id}">
-              <span>${cats[item.category]}</span><i aria-hidden="true">→</i>
+              <i aria-hidden="true">→</i>
             </button>
           </div>
         </article>
@@ -175,7 +300,7 @@ export function createAtlasModules({ onJumpParadigm, onOpenSharedDrawer }) {
           </div>
           <p class="eco-tagline">${tagline}</p>
           <p class="eco-effect">${effect}</p>
-          ${renderShowcaseSlot(skill, false)}
+          ${renderBeforeAfterCompare(skill, false)}
           <div class="eco-card-footer">
             <button type="button" class="mini-action-btn" data-copy-skill="${skill.id}">${t.copyInstallBtn}</button>
             <div class="eco-footer-links">
@@ -236,10 +361,7 @@ export function createAtlasModules({ onJumpParadigm, onOpenSharedDrawer }) {
     activeDrawer = { type: 'model', id };
     onOpenSharedDrawer?.();
     const t = uiText[getLang()];
-    const matchedParadigm = paradigms.find((p) => p.id === item.paradigmId);
-    const pName = matchedParadigm ? pick(matchedParadigm.name, matchedParadigm.nameEn) : '';
-    const logoMap = { 'gemini-4': 'gemini', 'glm-5': 'zhipu', 'kimi-k3': 'kimi', 'doubao-seed': 'doubao' };
-    const logoKey = logoMap[item.id] || item.logoId;
+    const logoKey = modelLogoMap[item.id] || item.logoId;
 
     detail.innerHTML = `
       <div class="tool-detail-mark tool-logo-box" style="--tool-color: ${item.color}" aria-hidden="true">${renderToolLogo(logoKey, item.vendor.slice(0, 2))}</div>
@@ -262,7 +384,51 @@ export function createAtlasModules({ onJumpParadigm, onOpenSharedDrawer }) {
       </div>
       <div class="tool-links-row">
         <a class="tool-official" href="${item.url}" target="_blank" rel="noopener noreferrer">${t.visitPlayground}<span aria-hidden="true">↗</span></a>
-        ${matchedParadigm ? `<button type="button" class="tool-official tool-official-secondary" data-jump-paradigm="${item.paradigmId}">${t.jumpParadigm} (${pName})<span aria-hidden="true">→</span></button>` : ''}
+      </div>
+    `;
+    modal.hidden = false;
+  }
+
+  function openPerkDrawer(id) {
+    const perk = perks.find((p) => p.id === id);
+    if (!perk) return;
+    activeDrawer = { type: 'perk', id };
+    onOpenSharedDrawer?.();
+    const lang = getLang();
+    const t = uiText[lang];
+    const status = getPerkStatus(perk);
+    const statusText = lang === 'en' ? status.en : status.zh;
+
+    detail.innerHTML = `
+      <div class="tool-detail-mark tool-logo-box" style="--tool-color: ${perk.color}" aria-hidden="true">${renderToolLogo(perk.logoId, 'PK')}</div>
+      <p class="detail-code" style="--active-color: ${perk.color}">${pick(perk.badge, perk.badgeEn)} · ${statusText}</p>
+      <h2 id="tool-detail-title">${pick(perk.title, perk.titleEn)}</h2>
+      <p class="perk-reward-figure is-drawer">${pick(perk.reward, perk.rewardEn)}</p>
+      <dl class="tool-spec-grid" style="margin-top: 18px">
+        <div class="tool-spec-item">
+          <dt>${t.perkPlatformLabel}</dt>
+          <dd>${pick(perk.platform, perk.platformEn)}</dd>
+        </div>
+        <div class="tool-spec-item">
+          <dt>${t.perkValidityLabel}</dt>
+          <dd><code>${pick(perk.validFrom, perk.validFromEn)}</code> → <code>${pick(perk.validUntil, perk.validUntilEn)}</code></dd>
+        </div>
+      </dl>
+      ${perk.proofImage ? `
+        <figure class="perk-proof-full">
+          <img src="${perk.proofImage}" alt="${pick(perk.title, perk.titleEn)}" />
+        </figure>
+      ` : ''}
+      <div class="tool-scenario">
+        <p class="section-label">${t.perkEvidenceLabel}</p>
+        <p>${pick(perk.evidence, perk.evidenceEn)}</p>
+      </div>
+      <div class="tool-scenario">
+        <p class="section-label">${t.perkClaimLabel}</p>
+        <p>${pick(perk.howToClaim, perk.howToClaimEn)}</p>
+      </div>
+      <div class="tool-links-row">
+        <a class="tool-official" href="${perk.sourceUrl}" target="_blank" rel="noopener noreferrer">${pick(perk.sourceLabel, perk.sourceLabelEn)}<span aria-hidden="true">↗</span></a>
       </div>
     `;
     modal.hidden = false;
@@ -276,31 +442,61 @@ export function createAtlasModules({ onJumpParadigm, onOpenSharedDrawer }) {
     const lang = getLang();
     const t = uiText[lang];
     const title = pick(item.title, item.titleEn);
-    const prompt = pick(item.prompt, item.promptEn);
     const pLabel = pick(item.paradigmLabel, item.paradigmLabelEn);
     const checks = pick(item.checkpoints, item.checkpointsEn);
     const pitfall = pick(item.pitfall, item.pitfallEn);
 
-    detail.innerHTML = `
-      <p class="detail-code" style="--active-color: ${item.color}">${item.code} · ${pLabel}</p>
-      <h2 id="tool-detail-title">${title}</h2>
-      <div class="drawer-prompt-block" style="--tool-color: ${item.color}">
-        <p class="section-label">${t.benchPromptLabel}</p>
-        <blockquote>“${prompt}”</blockquote>
-        <button type="button" class="mini-action-btn" data-copy-prompt="${item.id}">${t.copyBtn}</button>
-      </div>
-      <div class="tool-capabilities">
-        <p class="section-label">${t.benchCheckLabel}</p>
-        <ol>${checks.map((c, idx) => `<li><span>0${idx + 1}</span>${c}</li>`).join('')}</ol>
-      </div>
-      <div class="tool-scenario">
-        <p class="section-label">${t.benchPitfallLabel}</p>
-        <p>${pitfall}</p>
-      </div>
-      <div class="tool-links-row">
-        <button type="button" class="tool-official" data-jump-paradigm="${item.paradigmId}">${t.jumpParadigm} · ${pLabel}<span aria-hidden="true">→</span></button>
-      </div>
-    `;
+    if (item.kind === 'official') {
+      detail.innerHTML = `
+        <p class="detail-code" style="--active-color: ${item.color}">${t.benchTypeOfficial} · ${item.org}</p>
+        <h2 id="tool-detail-title">${title}</h2>
+        <div class="drawer-prompt-block" style="--tool-color: ${item.color}">
+          <p class="section-label">${t.benchOfficialMetric}</p>
+          <blockquote>${pick(item.metric, item.metricEn)}</blockquote>
+        </div>
+        <div class="tool-scenario">
+          <p class="section-label">${t.benchOfficialMethod}</p>
+          <p>${pick(item.evalMethod, item.evalMethodEn)}</p>
+        </div>
+        <div class="tool-capabilities" style="margin-top: 20px">
+          <p class="section-label">${t.benchCheckLabel}</p>
+          <ol>${checks.map((c, idx) => `<li><span>0${idx + 1}</span>${c}</li>`).join('')}</ol>
+        </div>
+        <div class="tool-scenario">
+          <p class="section-label">${t.benchPitfallLabel}</p>
+          <p>${pitfall}</p>
+        </div>
+        <div class="tool-links-row">
+          <a class="tool-official" href="${item.officialUrl}" target="_blank" rel="noopener noreferrer">${t.benchOfficialBtn}<span aria-hidden="true">↗</span></a>
+          <button type="button" class="tool-official tool-official-secondary" data-jump-paradigm="${item.paradigmId}">${t.jumpParadigm} (${pLabel})<span aria-hidden="true">→</span></button>
+        </div>
+      `;
+    } else {
+      const prompt = pick(item.prompt, item.promptEn);
+      detail.innerHTML = `
+        <p class="detail-code" style="--active-color: ${item.color}">${item.code} · ${pLabel}</p>
+        <h2 id="tool-detail-title">${title}</h2>
+        <div class="drawer-prompt-block" style="--tool-color: ${item.color}">
+          <p class="section-label">${t.benchPromptLabel}</p>
+          <blockquote>“${prompt}”</blockquote>
+          <div class="bench-btn-group">
+            <button type="button" class="mini-action-btn" data-copy-prompt="${item.id}">${t.copyBtn}</button>
+            <button type="button" class="mini-action-btn is-sim" data-simulate-prompt="${encodeURIComponent(prompt)}" data-simulate-paradigm="${item.paradigmId}">▶ ${t.benchSimulateBtn}</button>
+          </div>
+        </div>
+        <div class="tool-capabilities">
+          <p class="section-label">${t.benchCheckLabel}</p>
+          <ol>${checks.map((c, idx) => `<li><span>0${idx + 1}</span>${c}</li>`).join('')}</ol>
+        </div>
+        <div class="tool-scenario">
+          <p class="section-label">${t.benchPitfallLabel}</p>
+          <p>${pitfall}</p>
+        </div>
+        <div class="tool-links-row">
+          <button type="button" class="tool-official" data-simulate-prompt="${encodeURIComponent(prompt)}" data-simulate-paradigm="${item.paradigmId}">▶ ${t.benchSimulateBtn} (${pLabel})<span aria-hidden="true">→</span></button>
+        </div>
+      `;
+    }
     modal.hidden = false;
   }
 
@@ -309,8 +505,7 @@ export function createAtlasModules({ onJumpParadigm, onOpenSharedDrawer }) {
     if (!skill) return;
     activeDrawer = { type: 'skill', id };
     onOpenSharedDrawer?.();
-    const lang = getLang();
-    const t = uiText[lang];
+    const t = uiText[getLang()];
     const tagline = pick(skill.tagline, skill.taglineEn);
     const effect = pick(skill.effect, skill.effectEn);
 
@@ -330,8 +525,7 @@ export function createAtlasModules({ onJumpParadigm, onOpenSharedDrawer }) {
         <p>${effect}</p>
       </div>
       <div class="tool-scenario">
-        <p class="section-label">${t.ecoShowcaseLabel}</p>
-        ${renderShowcaseSlot(skill, true)}
+        ${renderBeforeAfterCompare(skill, true)}
       </div>
       <div class="tool-links-row">
         <a class="tool-official" href="${skill.url}" target="_blank" rel="noopener noreferrer">${t.visitRepo} (${skill.repo})<span aria-hidden="true">↗</span></a>
@@ -345,8 +539,7 @@ export function createAtlasModules({ onJumpParadigm, onOpenSharedDrawer }) {
     if (!paper) return;
     activeDrawer = { type: 'paper', id };
     onOpenSharedDrawer?.();
-    const lang = getLang();
-    const t = uiText[lang];
+    const t = uiText[getLang()];
     const summary = pick(paper.summary, paper.summaryEn);
     const takeaway = pick(paper.takeaway, paper.takeawayEn);
     const matchedParadigm = paradigms.find((item) => item.id === paper.paradigmId);
@@ -375,6 +568,8 @@ export function createAtlasModules({ onJumpParadigm, onOpenSharedDrawer }) {
   document.addEventListener('click', (event) => {
     const modelFilter = event.target.closest('[data-model-cat]');
     if (modelFilter) { modelCat = modelFilter.dataset.modelCat; renderModels(); return; }
+    const perkFilter = event.target.closest('[data-perk-cat]');
+    if (perkFilter) { perkCat = perkFilter.dataset.perkCat; renderPerks(); return; }
     const benchFilter = event.target.closest('[data-bench-cat]');
     if (benchFilter) { benchCat = benchFilter.dataset.benchCat; renderBenchmarks(); return; }
     const ecoFilter = event.target.closest('[data-eco-cat]');
@@ -386,7 +581,7 @@ export function createAtlasModules({ onJumpParadigm, onOpenSharedDrawer }) {
     if (copyPromptBtn) {
       event.stopPropagation();
       const item = benchmarks.find((b) => b.id === copyPromptBtn.dataset.copyPrompt);
-      if (item) copyTextWithFeedback(copyPromptBtn, pick(item.prompt, item.promptEn));
+      if (item && item.prompt) copyTextWithFeedback(copyPromptBtn, pick(item.prompt, item.promptEn));
       return;
     }
 
@@ -395,6 +590,17 @@ export function createAtlasModules({ onJumpParadigm, onOpenSharedDrawer }) {
       event.stopPropagation();
       const skill = skills.find((s) => s.id === copySkillBtn.dataset.copySkill);
       if (skill) copyTextWithFeedback(copySkillBtn, skill.installCmd);
+      return;
+    }
+
+    const simBtn = event.target.closest('[data-simulate-prompt]');
+    if (simBtn) {
+      event.stopPropagation();
+      modal.hidden = true;
+      activeDrawer = null;
+      const pId = simBtn.dataset.simulateParadigm;
+      const prompt = decodeURIComponent(simBtn.dataset.simulatePrompt || '');
+      onSimulateBenchmark?.(pId, prompt);
       return;
     }
 
@@ -411,6 +617,8 @@ export function createAtlasModules({ onJumpParadigm, onOpenSharedDrawer }) {
 
     const openModel = event.target.closest('.model-card');
     if (openModel) { openModelDrawer(openModel.dataset.modelId); return; }
+    const openPerk = event.target.closest('[data-open-perk], .perk-card');
+    if (openPerk) { openPerkDrawer(openPerk.dataset.openPerk || openPerk.dataset.perkId); return; }
     const openBench = event.target.closest('[data-open-bench], .bench-card');
     if (openBench) { openBenchmarkDrawer(openBench.dataset.openBench || openBench.dataset.benchId); return; }
     const openSkill = event.target.closest('[data-open-skill], .eco-card');
@@ -421,11 +629,13 @@ export function createAtlasModules({ onJumpParadigm, onOpenSharedDrawer }) {
 
   onLangChange(() => {
     renderModels();
+    renderPerks();
     renderBenchmarks();
     renderEcosystem();
     renderPapers();
     if (!modal.hidden && activeDrawer) {
       if (activeDrawer.type === 'model') openModelDrawer(activeDrawer.id);
+      else if (activeDrawer.type === 'perk') openPerkDrawer(activeDrawer.id);
       else if (activeDrawer.type === 'bench') openBenchmarkDrawer(activeDrawer.id);
       else if (activeDrawer.type === 'skill') openSkillDrawer(activeDrawer.id);
       else if (activeDrawer.type === 'paper') openPaperDrawer(activeDrawer.id);
@@ -433,6 +643,7 @@ export function createAtlasModules({ onJumpParadigm, onOpenSharedDrawer }) {
   });
 
   renderModels();
+  renderPerks();
   renderBenchmarks();
   renderEcosystem();
   renderPapers();
