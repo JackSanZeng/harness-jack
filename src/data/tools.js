@@ -31,10 +31,11 @@ export const tools = [
     version: 'v2.37.0',
     versionEn: 'v2.37.0',
     openSource: null,
-    keywords: 'google antigravity agy gemini ide coding demis logan',
+    keywords: 'google antigravity agy gemini ide coding demis logan varun mohan windsurf',
     supportedModels: ['Gemini 4 Neon', 'Gemini 4 Carbon', 'Gemini 4 Hydrogen', 'Claude Opus 5.5', 'Claude Sonnet 5.5'],
     xPeople: [
       { name: 'Demis Hassabis', handle: 'demishassabis' },
+      { name: 'Varun Mohan', handle: '_mohansolo' },
       { name: 'Logan Kilpatrick', handle: 'OfficialLoganK' },
     ],
     tagline: '桌面 IDE 与终端共享同一智能体运行时',
