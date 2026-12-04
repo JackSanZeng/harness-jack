@@ -1,0 +1,526 @@
+import { modelFamilies } from './data/models.js';
+import { benchmarks } from './data/benchmarks.js';
+import { getLang, onLangChange, pick, uiText } from './data/i18n.js';
+import { runLiveChatStream, runSimulatedStream, sanitizeSvgMarkup } from './chat-engine.js';
+
+function escapeHtml(text) {
+  return String(text || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function formatMessageText(text) {
+  return escapeHtml(text).replace(/\n/g, '<br />');
+}
+
+function buildModelOptions() {
+  const opts = [
+    {
+      key: 'openrouter',
+      providerId: 'openrouter',
+      familyId: 'openrouter',
+      label: 'OpenRouter (Multi-Model)',
+      labelEn: 'OpenRouter (Multi-Model)',
+      defaultModel: 'anthropic/claude-sonnet-4',
+      supportsLive: true,
+    },
+  ];
+  for (const m of modelFamilies) {
+    opts.push({
+      key: m.id,
+      providerId: m.providerId,
+      familyId: m.id,
+      label: m.name,
+      labelEn: m.nameEn,
+      defaultModel: (m.apiModels && m.apiModels[0]) || m.lineup[0],
+      supportsLive: m.authMode !== 'simulation_only',
+    });
+  }
+  return opts;
+}
+
+export function createChatWorkbench({ vault, onOpenConnectModal, onNavigateModels } = {}) {
+  const host = document.querySelector('#chat-workbench');
+  if (!host) {
+    return { openWith() {} };
+  }
+
+  const options = buildModelOptions();
+  const sampleBenchmarks = benchmarks.filter((b) => b.kind === 'casual').slice(0, 5);
+
+  let mode = 'single'; // 'single' | 'compare' | 'sim'
+  let slotA = { key: 'claude-fable', customModel: '' };
+  let slotB = { key: 'deepseek-v4', customModel: '' };
+  let systemPrompt = '';
+  let temperature = 0.7;
+  let threads = { A: [], B: [] };
+  let isStreaming = false;
+  let activeControllers = [];
+
+  function abortActiveStreams() {
+    activeControllers.forEach((c) => {
+      try { c.abort(); } catch {}
+    });
+    activeControllers = [];
+    isStreaming = false;
+  }
+
+  function resolveSlotConfig(slot) {
+    const meta = options.find((o) => o.key === slot.key) || options[0];
+    const cred = meta.providerId ? vault.getCredential(meta.providerId) : null;
+    const chosenModel = (slot.customModel || cred?.customModel || meta.defaultModel || '').trim();
+    const hasKey = Boolean(cred?.apiKey) && meta.supportsLive;
+    return { meta, cred, chosenModel, hasKey };
+  }
+
+  function renderTelemetry(msg) {
+    if (!msg.telemetry) return '';
+    const isEn = getLang() === 'en';
+    const { ttftMs, elapsedMs, usage, simulated } = msg.telemetry;
+    const tokTotal = usage?.totalTokens || ((usage?.promptTokens || 0) + (usage?.completionTokens || 0));
+    const tps = elapsedMs && usage?.completionTokens
+      ? Math.max(1, Math.round((usage.completionTokens / Math.max(0.05, elapsedMs / 1000)) * 10) / 10)
+      : null;
+    const parts = [];
+    parts.push(`<span class="chat-mode-tag ${simulated ? 'is-sim' : 'is-live'}">${simulated ? (isEn ? 'SIMULATED' : '仿真推演') : (isEn ? 'LIVE API' : '真实响应')}</span>`);
+    if (ttftMs !== undefined) parts.push(`TTFT ${ttftMs}ms`);
+    if (elapsedMs !== undefined) parts.push(`${elapsedMs}ms`);
+    if (tps) parts.push(`${tps} tok/s`);
+    if (tokTotal) parts.push(`${tokTotal} tok (${usage.promptTokens || 0}↑ / ${usage.completionTokens || 0}↓)`);
+    return `<div class="chat-telemetry">${parts.join(' · ')}</div>`;
+  }
+
+  function renderThreadColumn(paneId, slot) {
+    const lang = getLang();
+    const isEn = lang === 'en';
+    const t = uiText[lang];
+    const { meta, chosenModel, hasKey } = resolveSlotConfig(slot);
+    const title = pick(meta.label, meta.labelEn);
+    const list = threads[paneId];
+    const willSimulate = mode === 'sim' || !hasKey;
+    const statusBadge = willSimulate
+      ? `<span class="chat-conn-pill is-sim">${isEn ? 'Simulation Mode' : '仿真模式 (无 Key)'}</span>`
+      : `<span class="chat-conn-pill is-live">${isEn ? 'Live Key Ready' : '真实 Key 就绪'}</span>`;
+
+    const msgsHtml = list.length === 0
+      ? `
+        <div class="chat-empty-pane">
+          <p>${isEn
+            ? `Ready to test ${title} (${chosenModel}). Type below or pick a quick sample prompt on the left.`
+            : `已选 ${title}（${chosenModel}）。在下方输入对话，或点击左侧「快捷样例」发起测试。`}</p>
+        </div>
+      `
+      : list.map((msg, idx) => {
+        const isAssistant = msg.role === 'assistant';
+        const svgMarkup = isAssistant && !msg.error ? sanitizeSvgMarkup(msg.content) : null;
+        return `
+          <div class="chat-msg is-${msg.role} ${msg.error ? 'is-error' : ''}">
+            <div class="chat-msg-head">
+              <strong>${msg.role === 'user' ? (isEn ? 'YOU' : '你') : msg.modelLabel}</strong>
+              ${msg.streaming ? `<span class="trace-live-dot"></span>` : ''}
+            </div>
+            <div class="chat-msg-body">${formatMessageText(msg.content || (msg.streaming ? '…' : ''))}</div>
+            ${svgMarkup ? `
+              <div class="chat-svg-block">
+                <div class="chat-svg-bar">
+                  <button type="button" class="mini-action-btn is-sim" data-toggle-svg="${paneId}:${idx}">
+                    ${msg.showSvg ? t.chatSvgHideBtn : t.chatSvgPreviewBtn}
+                  </button>
+                </div>
+                ${msg.showSvg ? `<div class="chat-svg-canvas">${svgMarkup}</div>` : ''}
+              </div>
+            ` : ''}
+            ${isAssistant ? renderTelemetry(msg) : ''}
+          </div>
+        `;
+      }).join('');
+
+    return `
+      <div class="chat-pane" data-pane="${paneId}">
+        <div class="chat-pane-head">
+          <div>
+            <strong>${paneId === 'A' ? (mode === 'compare' ? 'MODEL A · ' : '') : 'MODEL B · '}${title}</strong>
+            <small>${chosenModel}</small>
+          </div>
+          <div class="chat-pane-actions">
+            ${statusBadge}
+            ${!hasKey && meta.supportsLive ? `
+              <button type="button" class="mini-action-btn" data-chat-bind="${meta.key}">
+                ${isEn ? 'Bind Key' : '去接入'}
+              </button>
+            ` : ''}
+          </div>
+        </div>
+        <div class="chat-messages" id="chat-messages-${paneId}">${msgsHtml}</div>
+      </div>
+    `;
+  }
+
+  function renderSlotSelector(paneId, slot) {
+    const lang = getLang();
+    const isEn = lang === 'en';
+    const credSummary = (opt) => {
+      if (!opt.supportsLive) return isEn ? '[Sim]' : '[仿真]';
+      const has = Boolean(opt.providerId && vault.getCredential(opt.providerId)?.apiKey);
+      return has ? '✓' : '○';
+    };
+    const { meta, chosenModel } = resolveSlotConfig(slot);
+    return `
+      <div class="chat-slot-group">
+        <label class="chat-field-label">${paneId === 'A' ? (mode === 'compare' ? 'Model A' : (isEn ? 'Target Model' : '测试模型')) : 'Model B'}</label>
+        <select class="chat-select" data-slot-select="${paneId}">
+          ${options.map((o) => `
+            <option value="${o.key}" ${o.key === slot.key ? 'selected' : ''}>
+              ${credSummary(o)} ${pick(o.label, o.labelEn)}
+            </option>
+          `).join('')}
+        </select>
+        <input type="text" class="chat-input" data-slot-model="${paneId}" value="${escapeHtml(slot.customModel)}" placeholder="${escapeHtml(meta.defaultModel || chosenModel)}" aria-label="Custom Model ID" />
+      </div>
+    `;
+  }
+
+  function render() {
+    const lang = getLang();
+    const isEn = lang === 'en';
+    const t = uiText[lang];
+    document.querySelector('#chat-kicker').textContent = t.chatKicker;
+    document.querySelector('#chat-title-main').textContent = t.chatTitleMain;
+    document.querySelector('#chat-title-accent').textContent = t.chatTitleAccent;
+    document.querySelector('#chat-subtitle').textContent = t.chatSubtitle;
+
+    const currentPrompt = host.querySelector('#chat-prompt-input')?.value || '';
+
+    host.innerHTML = `
+      <div class="chat-layout">
+        <aside class="chat-sidebar">
+          <div class="chat-side-block">
+            <p class="section-label">${isEn ? 'WORKBENCH MODE' : '模式切换'}</p>
+            <div class="chat-mode-switch" role="group">
+              <button type="button" class="${mode === 'single' ? 'active' : ''}" data-chat-mode="single">${t.chatModeSingle}</button>
+              <button type="button" class="${mode === 'compare' ? 'active' : ''}" data-chat-mode="compare">${t.chatModeCompare}</button>
+              <button type="button" class="${mode === 'sim' ? 'active' : ''}" data-chat-mode="sim">${t.chatModeSim}</button>
+            </div>
+          </div>
+
+          <div class="chat-side-block">
+            ${renderSlotSelector('A', slotA)}
+            ${mode === 'compare' ? renderSlotSelector('B', slotB) : ''}
+          </div>
+
+          <div class="chat-side-block">
+            <p class="section-label">${t.chatSampleLabel}</p>
+            <div class="chat-samples-list">
+              ${sampleBenchmarks.map((b) => `
+                <button type="button" class="chat-sample-btn" data-chat-sample="${b.id}">
+                  ${pick(b.title, b.titleEn)}
+                </button>
+              `).join('')}
+            </div>
+          </div>
+
+          <div class="chat-side-block">
+            <label class="chat-field-label">${isEn ? 'System Prompt (Optional)' : 'System Prompt (可选)'}</label>
+            <textarea id="chat-system-input" class="chat-textarea" rows="2" placeholder="${isEn ? 'e.g. Concise senior architect...' : '例如：你是严谨的架构师，直接给要点...'}">${escapeHtml(systemPrompt)}</textarea>
+            <div class="chat-temp-row">
+              <span>Temp</span>
+              <input id="chat-temp-input" type="range" min="0" max="1.4" step="0.1" value="${temperature}" />
+              <output id="chat-temp-out">${temperature}</output>
+            </div>
+          </div>
+
+          <div class="chat-side-actions">
+            <button type="button" class="mini-action-btn" id="chat-clear-btn">${t.chatClearBtn}</button>
+            <button type="button" class="mini-action-btn" id="chat-manage-keys-btn">${isEn ? 'Manage Keys' : '管理 Key / 额度'}</button>
+          </div>
+        </aside>
+
+        <div class="chat-main">
+          <div class="chat-panes ${mode === 'compare' ? 'is-compare' : ''}">
+            ${renderThreadColumn('A', slotA)}
+            ${mode === 'compare' ? renderThreadColumn('B', slotB) : ''}
+          </div>
+          <div class="chat-composer">
+            <textarea id="chat-prompt-input" rows="2" placeholder="${isEn ? 'Ask any question, test coding prompts, or paste an SVG prompt... (Ctrl+Enter to send)' : '输入对话内容、对比测试题或 SVG 动图需求…（Ctrl/⌘ + Enter 发送）'}">${escapeHtml(currentPrompt)}</textarea>
+            <div class="chat-composer-actions">
+              ${isStreaming
+                ? `<button type="button" class="sim-run-btn is-stop" id="chat-stop-btn">■ ${t.chatStopBtn}</button>`
+                : `<button type="button" class="sim-run-btn" id="chat-send-btn">▶ ${t.chatRunBtn}</button>`}
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+
+    ['A', 'B'].forEach((paneId) => {
+      const box = host.querySelector(`#chat-messages-${paneId}`);
+      if (box) box.scrollTop = box.scrollHeight;
+    });
+  }
+
+  function updatePaneDom(paneId) {
+    const paneEl = host.querySelector(`[data-pane="${paneId}"]`);
+    if (!paneEl) {
+      render();
+      return;
+    }
+    const slot = paneId === 'A' ? slotA : slotB;
+    const temp = document.createElement('div');
+    temp.innerHTML = renderThreadColumn(paneId, slot).trim();
+    const freshPane = temp.firstElementChild;
+    paneEl.replaceWith(freshPane);
+    const box = freshPane.querySelector(`#chat-messages-${paneId}`);
+    if (box) box.scrollTop = box.scrollHeight;
+  }
+
+  async function runSinglePane(paneId, slot, promptText, controller) {
+    const { meta, cred, chosenModel, hasKey } = resolveSlotConfig(slot);
+    const useLive = mode !== 'sim' && hasKey;
+
+    const priorHistory = threads[paneId]
+      .filter((m) => !m.error && !m.streaming)
+      .map((m) => ({ role: m.role, content: m.content }));
+
+    const historyMessages = [];
+    if (systemPrompt.trim()) {
+      historyMessages.push({ role: 'system', content: systemPrompt.trim() });
+    }
+    priorHistory.forEach((m) => historyMessages.push(m));
+    historyMessages.push({ role: 'user', content: promptText });
+
+    threads[paneId].push({ role: 'user', content: promptText });
+    const assistantMsg = {
+      role: 'assistant',
+      modelLabel: `${pick(meta.label, meta.labelEn)} · ${chosenModel}`,
+      content: '',
+      streaming: true,
+      showSvg: false,
+      error: false,
+      telemetry: null,
+    };
+    threads[paneId].push(assistantMsg);
+    updatePaneDom(paneId);
+
+    const startedAt = performance.now();
+    let ttftMs;
+    let lastRateLimit = null;
+
+    const finalize = (extra = {}) => {
+      assistantMsg.streaming = false;
+      const elapsedMs = Math.round(performance.now() - startedAt);
+      assistantMsg.telemetry = {
+        ttftMs: ttftMs ?? elapsedMs,
+        elapsedMs,
+        usage: extra.usage || assistantMsg.telemetry?.usage || null,
+        simulated: Boolean(extra.simulated),
+      };
+      if (useLive && meta.providerId && (extra.usage || lastRateLimit)) {
+        vault.recordChatUsage(meta.providerId, {
+          promptTokens: extra.usage?.promptTokens || 0,
+          completionTokens: extra.usage?.completionTokens || 0,
+          rateLimit: lastRateLimit,
+        });
+      }
+      updatePaneDom(paneId);
+    };
+
+    if (!useLive) {
+      await runSimulatedStream({
+        modelLabel: `${pick(meta.label, meta.labelEn)} (${chosenModel})`,
+        familyId: meta.familyId,
+        prompt: promptText,
+        signal: controller.signal,
+        onDelta: (chunk) => {
+          if (ttftMs === undefined) ttftMs = Math.round(performance.now() - startedAt);
+          assistantMsg.content += chunk;
+          updatePaneDom(paneId);
+        },
+        onUsage: (u) => {
+          assistantMsg.telemetry = { ...assistantMsg.telemetry, usage: u, simulated: true };
+        },
+        onDone: ({ usage }) => finalize({ usage, simulated: true }),
+        onAbort: () => {
+          assistantMsg.streaming = false;
+          assistantMsg.content += '\n[已中止]';
+          updatePaneDom(paneId);
+        },
+      });
+      return;
+    }
+
+    await runLiveChatStream({
+      providerId: meta.providerId,
+      region: cred?.region,
+      apiKey: cred.apiKey,
+      model: chosenModel,
+      messages: historyMessages,
+      temperature,
+      signal: controller.signal,
+      onDelta: (chunk) => {
+        if (ttftMs === undefined) ttftMs = Math.round(performance.now() - startedAt);
+        assistantMsg.content += chunk;
+        updatePaneDom(paneId);
+      },
+      onRateLimit: (rl) => {
+        lastRateLimit = rl;
+      },
+      onUsage: (u) => {
+        assistantMsg.telemetry = { ...assistantMsg.telemetry, usage: u, simulated: false };
+      },
+      onError: (msg) => {
+        assistantMsg.error = true;
+        assistantMsg.streaming = false;
+        assistantMsg.content = `Error: ${msg}`;
+        updatePaneDom(paneId);
+      },
+      onDone: ({ usage }) => {
+        if (!assistantMsg.error) finalize({ usage, simulated: false });
+      },
+    });
+  }
+
+  async function handleSend() {
+    const input = host.querySelector('#chat-prompt-input');
+    const text = (input?.value || '').trim();
+    if (!text || isStreaming) return;
+    input.value = '';
+    abortActiveStreams();
+    isStreaming = true;
+    render();
+    if (input) host.querySelector('#chat-prompt-input').value = '';
+
+    const ctrlA = new AbortController();
+    activeControllers = [ctrlA];
+    const tasks = [runSinglePane('A', slotA, text, ctrlA)];
+    if (mode === 'compare') {
+      const ctrlB = new AbortController();
+      activeControllers.push(ctrlB);
+      tasks.push(runSinglePane('B', slotB, text, ctrlB));
+    }
+
+    await Promise.allSettled(tasks);
+    isStreaming = false;
+    activeControllers = [];
+    render();
+  }
+
+  host.addEventListener('click', (event) => {
+    const modeBtn = event.target.closest('[data-chat-mode]');
+    if (modeBtn) {
+      abortActiveStreams();
+      mode = modeBtn.dataset.chatMode;
+      render();
+      return;
+    }
+
+    const sampleBtn = event.target.closest('[data-chat-sample]');
+    if (sampleBtn) {
+      const item = benchmarks.find((b) => b.id === sampleBtn.dataset.chatSample);
+      const box = host.querySelector('#chat-prompt-input');
+      if (item && box) {
+        box.value = pick(item.prompt, item.promptEn);
+        box.focus();
+      }
+      return;
+    }
+
+    const bindBtn = event.target.closest('[data-chat-bind]');
+    if (bindBtn) {
+      onOpenConnectModal?.(bindBtn.dataset.chatBind);
+      return;
+    }
+
+    const toggleSvgBtn = event.target.closest('[data-toggle-svg]');
+    if (toggleSvgBtn) {
+      const [paneId, idxStr] = toggleSvgBtn.dataset.toggleSvg.split(':');
+      const msg = threads[paneId]?.[Number(idxStr)];
+      if (msg) {
+        msg.showSvg = !msg.showSvg;
+        updatePaneDom(paneId);
+      }
+      return;
+    }
+
+    if (event.target.closest('#chat-send-btn')) {
+      handleSend();
+      return;
+    }
+    if (event.target.closest('#chat-stop-btn')) {
+      abortActiveStreams();
+      render();
+      return;
+    }
+    if (event.target.closest('#chat-clear-btn')) {
+      abortActiveStreams();
+      threads = { A: [], B: [] };
+      render();
+      return;
+    }
+    if (event.target.closest('#chat-manage-keys-btn')) {
+      onNavigateModels?.();
+    }
+  });
+
+  host.addEventListener('change', (event) => {
+    const selectEl = event.target.closest('[data-slot-select]');
+    if (selectEl) {
+      const pane = selectEl.dataset.slotSelect;
+      if (pane === 'A') slotA = { key: selectEl.value, customModel: '' };
+      else slotB = { key: selectEl.value, customModel: '' };
+      render();
+    }
+  });
+
+  host.addEventListener('input', (event) => {
+    const modelInput = event.target.closest('[data-slot-model]');
+    if (modelInput) {
+      const pane = modelInput.dataset.slotModel;
+      if (pane === 'A') slotA.customModel = modelInput.value;
+      else slotB.customModel = modelInput.value;
+      return;
+    }
+    if (event.target.id === 'chat-system-input') {
+      systemPrompt = event.target.value;
+      return;
+    }
+    if (event.target.id === 'chat-temp-input') {
+      temperature = Number(event.target.value);
+      const out = host.querySelector('#chat-temp-out');
+      if (out) out.textContent = String(temperature);
+    }
+  });
+
+  host.addEventListener('keydown', (event) => {
+    if (event.target.id === 'chat-prompt-input' && (event.metaKey || event.ctrlKey) && event.key === 'Enter') {
+      event.preventDefault();
+      handleSend();
+    }
+  });
+
+  vault?.onChange(() => {
+    if (!document.querySelector('#chat-view')?.hidden && !isStreaming) {
+      render();
+    }
+  });
+  onLangChange(render);
+
+  render();
+
+  return {
+    openWith({ familyId, prompt, nextMode } = {}) {
+      abortActiveStreams();
+      if (nextMode) mode = nextMode;
+      if (familyId && options.some((o) => o.key === familyId)) {
+        slotA = { key: familyId, customModel: '' };
+      }
+      render();
+      if (prompt) {
+        const box = host.querySelector('#chat-prompt-input');
+        if (box) box.value = prompt;
+      }
+    },
+    abortActiveStreams,
+  };
+}

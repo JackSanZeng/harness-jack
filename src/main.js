@@ -9,6 +9,8 @@ import { createAtlasModules } from './atlas.js';
 import { createManualPage } from './manual.js';
 import { createParadigmSimulator } from './simulator.js';
 import { createPaperReader } from './reader.js';
+import { createVault } from './vault.js';
+import { createChatWorkbench } from './chat.js';
 
 const app = document.querySelector('#app');
 const detailPanel = document.querySelector('#detail-panel');
@@ -28,6 +30,7 @@ const sectionViews = {
   ecosystem: document.querySelector('#ecosystem-view'),
   papers: document.querySelector('#papers-view'),
   perks: document.querySelector('#perks-view'),
+  chat: document.querySelector('#chat-view'),
 };
 
 let selectedIndex = -1;
@@ -36,6 +39,11 @@ let currentTheme = 'light';
 let detailTab = 'overview';
 let pendingSimPrompt = '';
 let universe;
+
+const vault = createVault();
+vault.consumeOpenRouterOAuthCallback().then((res) => {
+  if (res?.ok) showSection('models');
+}).catch(() => {});
 
 const manualPage = createManualPage();
 const simulator = createParadigmSimulator({
@@ -56,7 +64,23 @@ const toolsExplorer = createToolsExplorer({
     manualPage.open(toolId);
   },
 });
-const atlasModules = createAtlasModules({
+let atlasModules;
+const chatWorkbench = createChatWorkbench({
+  vault,
+  onOpenConnectModal(key) {
+    showSection('models');
+    if (key === 'openrouter') {
+      atlasModules?.openModelConnect('grok-4');
+    } else {
+      atlasModules?.openModelConnect(key);
+    }
+  },
+  onNavigateModels() {
+    showSection('models');
+  },
+});
+atlasModules = createAtlasModules({
+  vault,
   onJumpParadigm(paradigmId) {
     detailTab = 'overview';
     pendingSimPrompt = '';
@@ -74,6 +98,10 @@ const atlasModules = createAtlasModules({
   },
   onOpenSharedDrawer() {
     toolsExplorer.clearActive();
+  },
+  onOpenChat({ familyId, prompt, nextMode } = {}) {
+    showSection('chat');
+    chatWorkbench.openWith({ familyId, prompt, nextMode });
   },
 });
 
@@ -203,6 +231,7 @@ function updateDocumentTitle() {
       ecosystem: t.navEcosystem,
       papers: t.navPapers,
       perks: t.navPerks,
+      chat: t.navChat,
     };
     document.title = `${navMap[currentSection]} · Harness-Jack`;
   } else {
@@ -227,6 +256,7 @@ function applyStaticUiLanguage() {
   document.querySelector('[data-section="ecosystem"]').textContent = t.navEcosystem;
   document.querySelector('[data-section="papers"]').textContent = t.navPapers;
   document.querySelector('[data-section="perks"]').textContent = t.navPerks;
+  document.querySelector('[data-section="chat"]').textContent = t.navChat;
   document.querySelector('#reset-camera-label').textContent = t.resetCameraLabel;
 
   updateThemeButtonLabel();
@@ -290,6 +320,7 @@ function showSection(section) {
     if (section === 'paradigms') showOverview();
     return;
   }
+  if (section !== 'chat') chatWorkbench.abortActiveStreams();
   toolsExplorer.closeDetail();
   atlasModules.clearActive();
   showOverview();
@@ -380,7 +411,7 @@ document.addEventListener('keydown', (event) => {
     return;
   }
   if (paperReader.isOpen || manualPage.isOpen || !helpModal.hidden || toolsExplorer.isDetailOpen) return;
-  if (event.target.matches('input, textarea')) return;
+  if (event.target.matches('input, textarea, select')) return;
   if (event.key === 'Home') {
     event.preventDefault();
     if (currentSection !== 'paradigms') showSection('paradigms');

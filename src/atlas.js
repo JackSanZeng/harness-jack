@@ -57,7 +57,52 @@ function renderBeforeAfterCompare(skill, expanded = false) {
   `;
 }
 
-export function createAtlasModules({ onJumpParadigm, onSimulateBenchmark, onOpenPaperReader, onOpenSharedDrawer }) {
+function escapeAttr(text) {
+  return String(text || '')
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+function formatQuotaPill(item, cred, lang) {
+  const isEn = lang === 'en';
+  if (item.authMode === 'simulation_only') {
+    return { cls: 'is-sim', text: isEn ? 'Simulation Only' : '仅离线推演' };
+  }
+  if (!cred?.apiKey) {
+    return { cls: 'is-idle', text: isEn ? 'Unbound · Click to Bind' : '未接入 · 点击绑 Key' };
+  }
+  const q = cred.quota;
+  if (q && q.valid === false) {
+    return { cls: 'is-warn', text: isEn ? 'Auth / Quota Warning' : 'Key 校验异常' };
+  }
+  if (q && q.balance !== undefined && q.balance !== null) {
+    return { cls: 'is-live', text: `${isEn ? 'Bal' : '余额'} ${q.balance} ${q.currency || ''}`.trim() };
+  }
+  if (q && q.remainingTokens !== undefined && q.remainingTokens !== null) {
+    return { cls: 'is-live', text: `${isEn ? 'Left' : '余'} ${q.remainingTokens.toLocaleString()} tok` };
+  }
+  const used = (cred.usageLedger?.promptTokens || 0) + (cred.usageLedger?.completionTokens || 0);
+  if (q?.valid) {
+    return {
+      cls: 'is-live',
+      text: used > 0
+        ? (isEn ? `Verified · ${used.toLocaleString()} tok` : `已验证 · 用 ${used.toLocaleString()} tok`)
+        : (isEn ? `Verified${q.modelCount ? ` (${q.modelCount} models)` : ''}` : `已验可用${q.modelCount ? ` (${q.modelCount} 模型)` : ''}`),
+    };
+  }
+  return { cls: 'is-live', text: isEn ? 'Key Saved Locally' : '已存本地 Key' };
+}
+
+export function createAtlasModules({
+  vault,
+  onJumpParadigm,
+  onSimulateBenchmark,
+  onOpenPaperReader,
+  onOpenSharedDrawer,
+  onOpenChat,
+} = {}) {
   const modal = document.querySelector('#tool-modal');
   const detail = document.querySelector('#tool-detail-content');
   let modelCat = 'all';
@@ -67,6 +112,43 @@ export function createAtlasModules({ onJumpParadigm, onSimulateBenchmark, onOpen
   let ecoCat = 'all';
   let paperCat = 'all';
   let activeDrawer = null;
+  let perksSyncState = {
+    loading: false,
+    lastSyncedAt: null,
+    nextSyncAt: null,
+    intervalHours: 3,
+    liveSynced: false,
+    freeModels: [],
+    perks: null,
+    error: null,
+  };
+
+  async function syncLivePerks({ refresh = false } = {}) {
+    if (perksSyncState.loading || typeof fetch !== 'function') return;
+    perksSyncState = { ...perksSyncState, loading: true, error: null };
+    renderPerks();
+    try {
+      const res = await fetch(`/api/perks${refresh ? '?refresh=1' : ''}`);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const json = await res.json();
+      perksSyncState = {
+        loading: false,
+        lastSyncedAt: json.lastSyncedAt || new Date().toISOString(),
+        nextSyncAt: json.nextSyncAt || null,
+        intervalHours: json.intervalHours || 3,
+        liveSynced: Boolean(json.liveSynced),
+        freeModels: Array.isArray(json.freeModels) ? json.freeModels : [],
+        perks: Array.isArray(json.perks) ? json.perks : null,
+        error: json.syncError || null,
+      };
+    } catch (err) {
+      perksSyncState = { ...perksSyncState, loading: false, error: err?.message || 'Offline' };
+    }
+    renderPerks();
+    if (!modal.hidden && activeDrawer?.type === 'perk') {
+      openPerkDrawer(activeDrawer.id);
+    }
+  }
 
   const modelLogoMap = {
     'gemini-4': 'gemini',
@@ -76,6 +158,44 @@ export function createAtlasModules({ onJumpParadigm, onSimulateBenchmark, onOpen
     'step-5': 'stepcode',
   };
 
+  function renderModelsVaultBar() {
+    const bar = document.querySelector('#models-vault-bar');
+    if (!bar || !vault) return;
+    const lang = getLang();
+    const isEn = lang === 'en';
+    const t = uiText[lang];
+    const summary = vault.getSummary();
+    const orCred = vault.getCredential('openrouter');
+    const dsCred = vault.getCredential('deepseek');
+    const kmCred = vault.getCredential('kimi');
+
+    const chips = [
+      `<span class="vault-stat-chip"><b>${t.vaultConnectedLabel}</b> ${summary.connectedCount}</span>`,
+      `<span class="vault-stat-chip"><b>${t.vaultSessionTokensLabel}</b> ${summary.sessionTokens.toLocaleString()}</span>`,
+    ];
+    if (orCred?.quota?.balance !== undefined && orCred.quota.balance !== null) {
+      chips.push(`<span class="vault-stat-chip is-live">OpenRouter $${orCred.quota.balance}</span>`);
+    }
+    if (dsCred?.quota?.balance !== undefined && dsCred.quota.balance !== null) {
+      chips.push(`<span class="vault-stat-chip is-live">DeepSeek ¥${dsCred.quota.balance}</span>`);
+    }
+    if (kmCred?.quota?.balance !== undefined && kmCred.quota.balance !== null) {
+      chips.push(`<span class="vault-stat-chip is-live">Kimi ¥${kmCred.quota.balance}</span>`);
+    }
+
+    bar.innerHTML = `
+      <div class="vault-bar-stats">${chips.join('')}</div>
+      <div class="vault-bar-actions">
+        <button type="button" class="mini-action-btn is-sim" id="vault-or-oauth-btn">${t.vaultConnectOpenRouterBtn}</button>
+        <button type="button" class="mini-action-btn" id="vault-refresh-all-btn">${t.vaultRefreshAllBtn}</button>
+        <button type="button" class="mini-action-btn" id="vault-export-btn">${t.vaultExportBtn}</button>
+        <button type="button" class="mini-action-btn" id="vault-import-btn">${isEn ? 'Import' : '导入'}</button>
+        <input type="file" id="vault-import-input" accept="application/json" hidden />
+        ${summary.connectedCount > 0 ? `<button type="button" class="mini-action-btn" id="vault-clear-btn">${t.vaultClearBtn}</button>` : ''}
+      </div>
+    `;
+  }
+
   function renderModels() {
     const lang = getLang();
     const t = uiText[lang];
@@ -84,6 +204,7 @@ export function createAtlasModules({ onJumpParadigm, onSimulateBenchmark, onOpen
     document.querySelector('#models-title-main').textContent = t.modelsTitleMain;
     document.querySelector('#models-title-accent').textContent = t.modelsTitleAccent;
     document.querySelector('#models-subtitle').textContent = t.modelsSubtitle;
+    renderModelsVaultBar();
 
     document.querySelector('#models-filters').innerHTML = Object.entries(cats).map(([k, v]) => `
       <button class="${modelCat === k ? 'active' : ''}" data-model-cat="${k}" aria-pressed="${modelCat === k}">${v}</button>
@@ -101,6 +222,8 @@ export function createAtlasModules({ onJumpParadigm, onSimulateBenchmark, onOpen
       const tagline = pick(item.tagline, item.taglineEn);
       const weightTag = item.openWeight ? t.modelOpenWeight : t.modelClosedWeight;
       const logoKey = modelLogoMap[item.id] || item.logoId;
+      const cred = item.providerId && vault ? vault.getCredential(item.providerId) : null;
+      const pill = formatQuotaPill(item, cred, lang);
       return `
         <article class="model-card" style="--tool-color: ${item.color}" data-model-id="${item.id}">
           <div class="tool-card-top">
@@ -115,12 +238,20 @@ export function createAtlasModules({ onJumpParadigm, onSimulateBenchmark, onOpen
             <h3>${name}</h3>
             <p class="model-tagline">${tagline}</p>
           </div>
+          <div class="model-quota-row">
+            <span class="model-quota-pill ${pill.cls}">${pill.text}</span>
+          </div>
           <div class="model-chip-list">
             ${item.lineup.map((m) => `<span class="model-support-chip">${m}</span>`).join('')}
           </div>
           <div class="model-card-footer">
             <span class="model-fit-line">${item.bestHarness}</span>
-            <span aria-hidden="true">→</span>
+            <div class="model-card-actions">
+              ${item.authMode !== 'simulation_only'
+                ? `<button type="button" class="mini-action-btn" data-connect-model="${item.id}">${t.vaultConnectBtn}</button>`
+                : ''}
+              <button type="button" class="mini-action-btn is-sim" data-chat-model="${item.id}">${t.vaultOpenChatBtn}</button>
+            </div>
           </div>
         </article>
       `;
@@ -129,6 +260,7 @@ export function createAtlasModules({ onJumpParadigm, onSimulateBenchmark, onOpen
 
   function renderPerks() {
     const lang = getLang();
+    const isEn = lang === 'en';
     const t = uiText[lang];
     const cats = perkCategories[lang];
     document.querySelector('#perks-kicker').textContent = t.perksKicker;
@@ -136,15 +268,38 @@ export function createAtlasModules({ onJumpParadigm, onSimulateBenchmark, onOpen
     document.querySelector('#perks-title-accent').textContent = t.perksTitleAccent;
     document.querySelector('#perks-subtitle').textContent = t.perksSubtitle;
 
+    const syncBar = document.querySelector('#perks-sync-bar');
+    if (syncBar) {
+      const syncedLabel = perksSyncState.lastSyncedAt
+        ? new Date(perksSyncState.lastSyncedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+        : '--:--';
+      const statusText = perksSyncState.loading
+        ? (isEn ? 'Syncing live perks catalog...' : '正在巡检最新福利与 :free 模型...')
+        : perksSyncState.liveSynced
+          ? (isEn
+            ? `3h Server Sync Active · Last ${syncedLabel} · ${perksSyncState.freeModels.length} live :free models`
+            : `后端 ${perksSyncState.intervalHours}h 定时巡检就绪 · 最近同步 ${syncedLabel} · 已核实 ${perksSyncState.freeModels.length} 个 :free 模型`)
+          : (isEn
+            ? `Local Verified Catalog (Sync Standby · ${perksSyncState.error || 'Static'})`
+            : `已加载本地核验档（实时同步待机：${perksSyncState.error || 'Static'}）`);
+      syncBar.innerHTML = `
+        <span class="perks-sync-status">${statusText}</span>
+        <button type="button" class="mini-action-btn" id="perks-sync-btn" ${perksSyncState.loading ? 'disabled' : ''}>
+          ${t.perksSyncRefresh}
+        </button>
+      `;
+    }
+
     document.querySelector('#perks-filters').innerHTML = Object.entries(cats).map(([k, v]) => `
       <button class="${perkCat === k ? 'active' : ''}" data-perk-cat="${k}" aria-pressed="${perkCat === k}">${v}</button>
     `).join('');
 
-    const list = perks.filter((p) => perkCat === 'all' || p.category === perkCat);
+    const sourceList = perksSyncState.perks || perks;
+    const list = sourceList.filter((p) => perkCat === 'all' || p.category === perkCat);
     document.querySelector('#perks-count').textContent = `${String(list.length).padStart(2, '0')} VERIFIED OFFERS`;
 
     document.querySelector('#perks-grid').innerHTML = list.map((perk) => {
-      const status = getPerkStatus(perk);
+      const status = perk.serverStatus || getPerkStatus(perk);
       const statusText = lang === 'en' ? status.en : status.zh;
       const title = pick(perk.title, perk.titleEn);
       const reward = pick(perk.reward, perk.rewardEn);
@@ -152,6 +307,7 @@ export function createAtlasModules({ onJumpParadigm, onSimulateBenchmark, onOpen
       const validFrom = pick(perk.validFrom, perk.validFromEn);
       const validUntil = pick(perk.validUntil, perk.validUntilEn);
       const evidence = pick(perk.evidence, perk.evidenceEn);
+      const liveModels = Array.isArray(perk.liveFreeModels) ? perk.liveFreeModels : [];
 
       return `
         <article class="perk-card" style="--tool-color: ${perk.color}" data-perk-id="${perk.id}">
@@ -170,6 +326,11 @@ export function createAtlasModules({ onJumpParadigm, onSimulateBenchmark, onOpen
             <div><dt>${t.perkPlatformLabel}</dt><dd>${platform}</dd></div>
             <div><dt>${t.perkValidityLabel}</dt><dd><code>${validFrom}</code> → <code>${validUntil}</code></dd></div>
           </dl>
+          ${liveModels.length > 0 ? `
+            <div class="perk-free-pills">
+              ${liveModels.slice(0, 6).map((id) => `<span class="model-support-chip">${id}</span>`).join('')}
+            </div>
+          ` : ''}
           ${perk.proofImage ? `
             <figure class="perk-proof-thumb">
               <img src="${perk.proofImage}" alt="${title}" loading="lazy" />
@@ -359,19 +520,110 @@ export function createAtlasModules({ onJumpParadigm, onSimulateBenchmark, onOpen
     }).join('');
   }
 
+  function renderDrawerQuotaSummary(cred, lang) {
+    if (!cred?.quota && !cred?.usageLedger?.requests) return '';
+    const isEn = lang === 'en';
+    const q = cred.quota || {};
+    const ledger = cred.usageLedger || {};
+    const lines = [];
+    if (q.balance !== undefined && q.balance !== null) {
+      lines.push(`${isEn ? 'Balance' : '官方余额'}: <strong>${q.balance} ${q.currency || ''}</strong>`);
+    }
+    if (q.remainingTokens !== undefined && q.remainingTokens !== null) {
+      lines.push(`${isEn ? 'Remaining Tokens' : '剩余 Token 包'}: <strong>${q.remainingTokens.toLocaleString()}</strong> / ${(q.totalTokens || 0).toLocaleString()}`);
+    }
+    if (q.modelCount) {
+      lines.push(`${isEn ? 'Verified Models' : '可用模型数'}: <strong>${q.modelCount}</strong>`);
+    }
+    if (q.note) {
+      lines.push(`${isEn ? 'Status' : '接口状态'}: <code>${escapeAttr(q.note)}</code>`);
+    }
+    const totalTok = (ledger.promptTokens || 0) + (ledger.completionTokens || 0);
+    if (ledger.requests || totalTok) {
+      lines.push(`${isEn ? 'Session Usage' : '本机计费统计'}: ${ledger.requests || 0} req · ${totalTok.toLocaleString()} tok`);
+    }
+    if (q.rateLimit?.remainingTokens !== null && q.rateLimit?.remainingTokens !== undefined) {
+      lines.push(`RateLimit Remaining: <code>${q.rateLimit.remainingTokens}</code> tok`);
+    }
+    return lines.length > 0 ? `<div class="vault-drawer-status">${lines.join('<br />')}</div>` : '';
+  }
+
   function openModelDrawer(id) {
     const item = modelFamilies.find((m) => m.id === id);
     if (!item) return;
     activeDrawer = { type: 'model', id };
     onOpenSharedDrawer?.();
-    const t = uiText[getLang()];
+    const lang = getLang();
+    const isEn = lang === 'en';
+    const t = uiText[lang];
     const logoKey = modelLogoMap[item.id] || item.logoId;
+    const cred = item.providerId && vault ? vault.getCredential(item.providerId) : null;
+
+    let connectBlock = '';
+    if (item.authMode === 'simulation_only') {
+      connectBlock = `
+        <div class="vault-connect-box">
+          <p class="section-label">API KEY & LIVE TESTBENCH</p>
+          <p class="vault-sim-note">${isEn
+            ? 'This family currently runs in zero-cost offline simulation mode (no external key required).'
+            : '该模型家族当前采用零消耗离线推演模式（无需填写密钥，可直接进入「对话」工作台试跑模拟链路）。'}</p>
+          <div class="vault-btn-row">
+            <button type="button" class="tool-official" data-chat-model="${item.id}">${t.vaultOpenChatBtn}<span aria-hidden="true">→</span></button>
+          </div>
+        </div>
+      `;
+    } else {
+      const regionHtml = item.regions ? `
+        <label class="vault-field">
+          <span>${t.vaultRegionLabel}</span>
+          <select id="vault-region-select" class="vault-input">
+            ${Object.entries(item.regions).map(([rk, rv]) => `
+              <option value="${rk}" ${(cred?.region || 'cn') === rk ? 'selected' : ''}>${rv}</option>
+            `).join('')}
+          </select>
+        </label>
+      ` : '';
+      const oauthBtn = item.authMode === 'openrouter' || item.providerId === 'openrouter'
+        ? `<button type="button" class="mini-action-btn is-sim" data-drawer-or-oauth="true">${t.vaultConnectOpenRouterBtn}</button>`
+        : '';
+
+      connectBlock = `
+        <div class="vault-connect-box">
+          <div class="vault-connect-head">
+            <p class="section-label">PERSONAL BYOK VAULT</p>
+            <div class="vault-head-links">
+              ${oauthBtn}
+              <a class="mini-action-btn" href="${item.keyUrl || item.url}" target="_blank" rel="noopener noreferrer">${t.vaultDirectGetKey}</a>
+            </div>
+          </div>
+          ${regionHtml}
+          <label class="vault-field">
+            <span>${item.providerId === 'openrouter' ? 'OpenRouter API Key' : `${item.vendor} API Key`}</span>
+            <div class="vault-key-row">
+              <input type="password" id="vault-key-input" class="vault-input" value="${escapeAttr(cred?.apiKey || '')}" placeholder="${t.vaultKeyPlaceholder}" autocomplete="off" />
+              <button type="button" class="mini-action-btn" id="vault-reveal-key" aria-label="Toggle visibility">${isEn ? 'Show' : '显示'}</button>
+            </div>
+          </label>
+          <label class="vault-field">
+            <span>${isEn ? 'Custom Model Override' : '默认调试模型 ID'}</span>
+            <input type="text" id="vault-custom-model-input" class="vault-input" value="${escapeAttr(cred?.customModel || '')}" placeholder="${escapeAttr((item.apiModels && item.apiModels[0]) || t.vaultCustomModelPlaceholder)}" />
+          </label>
+          <div id="vault-drawer-quota-host">${renderDrawerQuotaSummary(cred, lang)}</div>
+          <div class="vault-btn-row">
+            <button type="button" class="tool-official" id="vault-save-btn" data-provider-id="${item.providerId}" data-model-id="${item.id}">${t.vaultSaveQuotaBtn}<span aria-hidden="true">✓</span></button>
+            <button type="button" class="mini-action-btn is-sim" data-chat-model="${item.id}">${t.vaultOpenChatBtn}</button>
+            ${cred?.apiKey ? `<button type="button" class="mini-action-btn" id="vault-remove-btn" data-provider-id="${item.providerId}">${t.vaultRemoveBtn}</button>` : ''}
+          </div>
+        </div>
+      `;
+    }
 
     detail.innerHTML = `
       <div class="tool-detail-mark tool-logo-box" style="--tool-color: ${item.color}" aria-hidden="true">${renderToolLogo(logoKey, item.vendor.slice(0, 2))}</div>
       <p class="detail-code" style="--active-color: ${item.color}">${item.vendor.toUpperCase()} · CTX ${item.context}</p>
       <h2 id="tool-detail-title">${pick(item.name, item.nameEn)}</h2>
       <p class="tool-detail-tagline">${pick(item.tagline, item.taglineEn)}</p>
+      ${connectBlock}
       <div class="tool-models-section" style="margin-top: 24px">
         <p class="section-label">${t.modelLineupLabel}</p>
         <div class="model-chip-list">
@@ -394,14 +646,16 @@ export function createAtlasModules({ onJumpParadigm, onSimulateBenchmark, onOpen
   }
 
   function openPerkDrawer(id) {
-    const perk = perks.find((p) => p.id === id);
+    const sourceList = perksSyncState.perks || perks;
+    const perk = sourceList.find((p) => p.id === id);
     if (!perk) return;
     activeDrawer = { type: 'perk', id };
     onOpenSharedDrawer?.();
     const lang = getLang();
     const t = uiText[lang];
-    const status = getPerkStatus(perk);
+    const status = perk.serverStatus || getPerkStatus(perk);
     const statusText = lang === 'en' ? status.en : status.zh;
+    const liveModels = Array.isArray(perk.liveFreeModels) ? perk.liveFreeModels : [];
 
     detail.innerHTML = `
       <div class="tool-detail-mark tool-logo-box" style="--tool-color: ${perk.color}" aria-hidden="true">${renderToolLogo(perk.logoId, 'PK')}</div>
@@ -418,6 +672,14 @@ export function createAtlasModules({ onJumpParadigm, onSimulateBenchmark, onOpen
           <dd><code>${pick(perk.validFrom, perk.validFromEn)}</code> → <code>${pick(perk.validUntil, perk.validUntilEn)}</code></dd>
         </div>
       </dl>
+      ${liveModels.length > 0 ? `
+        <div class="tool-models-section" style="margin-top: 18px">
+          <p class="section-label">LIVE :FREE MODELS</p>
+          <div class="model-chip-list">
+            ${liveModels.map((mId) => `<span class="model-support-chip">${mId}</span>`).join('')}
+          </div>
+        </div>
+      ` : ''}
       ${perk.proofImage ? `
         <figure class="perk-proof-full">
           <img src="${perk.proofImage}" alt="${pick(perk.title, perk.titleEn)}" />
@@ -587,6 +849,93 @@ export function createAtlasModules({ onJumpParadigm, onSimulateBenchmark, onOpen
 
     if (event.target.closest('a')) return;
 
+    if (event.target.closest('#perks-sync-btn')) {
+      syncLivePerks({ refresh: true });
+      return;
+    }
+
+    if (event.target.closest('#vault-or-oauth-btn, [data-drawer-or-oauth]')) {
+      vault?.startOpenRouterOAuth();
+      return;
+    }
+
+    if (event.target.closest('#vault-refresh-all-btn')) {
+      vault?.refreshAllQuotas();
+      return;
+    }
+
+    if (event.target.closest('#vault-export-btn') && vault) {
+      const blob = new Blob([vault.exportVaultJson()], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `harness-jack-vault-${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      return;
+    }
+
+    if (event.target.closest('#vault-import-btn')) {
+      document.querySelector('#vault-import-input')?.click();
+      return;
+    }
+
+    if (event.target.closest('#vault-clear-btn')) {
+      vault?.clearAll();
+      return;
+    }
+
+    if (event.target.closest('#vault-reveal-key')) {
+      const keyInput = document.querySelector('#vault-key-input');
+      const revealBtn = document.querySelector('#vault-reveal-key');
+      if (keyInput && revealBtn) {
+        const nextType = keyInput.type === 'password' ? 'text' : 'password';
+        keyInput.type = nextType;
+        revealBtn.textContent = nextType === 'text' ? (getLang() === 'en' ? 'Hide' : '隐藏') : (getLang() === 'en' ? 'Show' : '显示');
+      }
+      return;
+    }
+
+    const vaultSaveBtn = event.target.closest('#vault-save-btn');
+    if (vaultSaveBtn && vault) {
+      const providerId = vaultSaveBtn.dataset.providerId;
+      const modelId = vaultSaveBtn.dataset.modelId;
+      const apiKey = document.querySelector('#vault-key-input')?.value || '';
+      const region = document.querySelector('#vault-region-select')?.value;
+      const customModel = document.querySelector('#vault-custom-model-input')?.value || '';
+      vaultSaveBtn.disabled = true;
+      vault.saveKey(providerId, { apiKey, region, customModel });
+      vault.refreshQuota(providerId).finally(() => {
+        if (!modal.hidden && activeDrawer?.type === 'model' && activeDrawer.id === modelId) {
+          openModelDrawer(modelId);
+        }
+      });
+      return;
+    }
+
+    const vaultRemoveBtn = event.target.closest('#vault-remove-btn');
+    if (vaultRemoveBtn && vault) {
+      vault.removeKey(vaultRemoveBtn.dataset.providerId);
+      if (activeDrawer?.type === 'model') openModelDrawer(activeDrawer.id);
+      return;
+    }
+
+    const chatBtn = event.target.closest('[data-chat-model]');
+    if (chatBtn) {
+      event.stopPropagation();
+      modal.hidden = true;
+      activeDrawer = null;
+      onOpenChat?.({ familyId: chatBtn.dataset.chatModel });
+      return;
+    }
+
+    const connectBtn = event.target.closest('[data-connect-model]');
+    if (connectBtn) {
+      event.stopPropagation();
+      openModelDrawer(connectBtn.dataset.connectModel);
+      return;
+    }
+
     const readPaperBtn = event.target.closest('[data-read-paper]');
     if (readPaperBtn) {
       event.stopPropagation();
@@ -604,6 +953,20 @@ export function createAtlasModules({ onJumpParadigm, onSimulateBenchmark, onOpen
     if (openSkill) { openSkillDrawer(openSkill.dataset.openSkill || openSkill.dataset.skillId); return; }
     const openPaper = event.target.closest('.paper-card');
     if (openPaper) { onOpenPaperReader?.(openPaper.dataset.paperId); }
+  });
+
+  document.addEventListener('change', (event) => {
+    if (event.target.id === 'vault-import-input' && vault) {
+      const file = event.target.files?.[0];
+      if (!file) return;
+      file.text().then((txt) => {
+        vault.importVaultJson(txt);
+      }).catch(() => {});
+    }
+  });
+
+  vault?.onChange(() => {
+    renderModels();
   });
 
   onLangChange(() => {
@@ -625,8 +988,10 @@ export function createAtlasModules({ onJumpParadigm, onSimulateBenchmark, onOpen
   renderBenchmarks();
   renderEcosystem();
   renderPapers();
+  syncLivePerks().catch(() => {});
 
   return {
     clearActive() { activeDrawer = null; },
+    openModelConnect(id) { openModelDrawer(id); },
   };
 }

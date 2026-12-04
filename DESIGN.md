@@ -40,17 +40,18 @@
 
 ## 3. 信息架构与后续扩展契约 (Extensibility Architecture)
 
-系统按 **七大图版（Plates I–VII）** 与独立模块解耦，后续新增内容只需按数据契约追加记录，无需改动布局骨架：
+系统按 **八大图版（Plates I–VIII）** 与独立模块解耦，后续新增内容只需按数据契约追加记录，无需改动布局骨架：
 
 | 图版 | 数据文件 | 核心渲染模块 | 扩展方式 |
 | :--- | :--- | :--- | :--- |
 | `PLATE I` 范式 & 3D 沙箱 | `src/data/paradigms.js` | `src/scene/universe.js` + `src/simulator.js` | 为范式追加 `platforms`（严格核对后挂接 `tool.id`）或扩展 `buildTracePlan()` 推演器 |
 | `PLATE II` 工具图谱 & 手册 | `src/data/tools.js` + `src/data/cheatsheets.js` | `src/tools.js` + `src/manual.js` | 新增工具时同步补全 `logos.js` 产品原标、`cheatsheets.js` 命令与跨平台快捷键 |
-| `PLATE III` 模型乐园 | `src/data/models.js` | `src/atlas.js` | 追加模型家族（**严禁**强行绑定单一 3D 范式；模型为底座，范式依赖模型） |
+| `PLATE III` 模型乐园 & Vault | `src/data/models.js` + `src/vault.js` | `src/atlas.js` | 追加模型家族（**严禁**强行绑定单一 3D 范式；支持个人 BYOK / OpenRouter OAuth & 零消耗额度校验） |
 | `PLATE IV` 测试样例 | `src/data/benchmarks.js` | `src/atlas.js` | 区分 `casual`（小白测试）与 `official`（专业实测）及 `scenario`（四大应用场景） |
 | `PLATE V` 技能生态 | `src/data/ecosystem.js` | `src/atlas.js` | 每条 Skill 必填 `before` / `after` 效果对比与 `samplePrompt` |
 | `PLATE VI` 学术论文 | `src/data/ecosystem.js` | `src/atlas.js` + `src/reader.js` | arXiv 论文附 `arxivId` 直接内置 PDF/HTML 原文直读；长篇工程文附 `fullDigest` 结构化精读 |
-| `PLATE VII` 福利活动 | `src/data/perks.js` | `src/atlas.js` | 每条活动**必填** `validFrom`、`validUntil`、`evidence` 及一手 `sourceUrl` / 实拍图 |
+| `PLATE VII` 福利活动 | `src/data/perks.js` + `server/perks-sync.js` | `src/atlas.js` | 每条活动**必填** `validFrom`、`validUntil`、`evidence` 及一手 `sourceUrl` / 实拍图，支持服务端 3 小时定时同步 `:free` 名单 |
+| `PLATE VIII` 真机对话台 | `src/chat.js` + `src/chat-engine.js` | `server/index.js` (`/api/chat`) | 无状态 SSE 代理支持单模型对话、双模型 A/B 横评、SVG 安全预览与带水印离线仿真 |
 
 ---
 

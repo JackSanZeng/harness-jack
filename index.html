@@ -42,6 +42,7 @@
           <button data-section="ecosystem" aria-pressed="false">生态</button>
           <button data-section="papers" aria-pressed="false">论文</button>
           <button data-section="perks" aria-pressed="false">福利</button>
+          <button data-section="chat" aria-pressed="false">对话</button>
         </nav>
         <div class="header-actions">
           <div class="pill-switch lang-switch" role="group" aria-label="语言切换">
@@ -113,6 +114,7 @@
               <p class="atlas-lead" id="models-subtitle"></p>
             </div>
           </header>
+          <div id="models-vault-bar" class="model-vault-bar"></div>
           <div class="tools-toolbar">
             <div id="models-filters" class="tool-filters" role="group" aria-label="模型分类"></div>
             <p id="models-count" class="atlas-count" aria-live="polite"></p>
@@ -182,11 +184,25 @@
               <p class="atlas-lead" id="perks-subtitle"></p>
             </div>
           </header>
+          <div id="perks-sync-bar" class="perks-sync-bar"></div>
           <div class="tools-toolbar">
             <div id="perks-filters" class="tool-filters" role="group" aria-label="福利分类"></div>
             <p id="perks-count" class="atlas-count" aria-live="polite"></p>
           </div>
           <div id="perks-grid" class="perks-grid"></div>
+        </div>
+      </section>
+
+      <section id="chat-view" class="tools-view atlas-view chat-view" aria-labelledby="chat-title" hidden>
+        <div class="tools-shell">
+          <header class="tools-header">
+            <div class="atlas-heading">
+              <p class="tools-kicker" id="chat-kicker">PLATE VIII · DIALOGUE &amp; MODEL SIMULATION</p>
+              <h1 id="chat-title"><b id="chat-title-main">对话</b><span id="chat-title-accent">工作台</span></h1>
+              <p class="atlas-lead" id="chat-subtitle"></p>
+            </div>
+          </header>
+          <div id="chat-workbench"></div>
         </div>
       </section>
 
