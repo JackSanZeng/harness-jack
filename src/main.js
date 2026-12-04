@@ -69,11 +69,7 @@ const chatWorkbench = createChatWorkbench({
   vault,
   onOpenConnectModal(key) {
     showSection('models');
-    if (key === 'openrouter') {
-      atlasModules?.openModelConnect('grok-4');
-    } else {
-      atlasModules?.openModelConnect(key);
-    }
+    atlasModules?.openModelConnect(key === 'openrouter' ? 'openrouter' : key);
   },
   onNavigateModels() {
     showSection('models');
@@ -104,6 +100,7 @@ atlasModules = createAtlasModules({
     chatWorkbench.openWith({ familyId, prompt, nextMode });
   },
 });
+vault.refreshAllQuotas().catch(() => {});
 
 document.querySelector('#tool-grid').addEventListener('click', (e) => {
   if (e.target.closest('[data-tool-id]')) atlasModules.clearActive();
@@ -122,7 +119,7 @@ function updateThemeButtonLabel() {
 function setTheme(theme, persist = true) {
   currentTheme = theme === 'dark' ? 'dark' : 'light';
   app.dataset.theme = currentTheme;
-  document.querySelector('meta[name="theme-color"]').content = currentTheme === 'light' ? '#f5f2eb' : '#0c0d0f';
+  document.querySelector('meta[name="theme-color"]').content = currentTheme === 'light' ? '#e7edf0' : '#141b22';
   updateThemeButtonLabel();
   universe?.setTheme(currentTheme);
   if (persist) {
@@ -162,7 +159,6 @@ function renderDetail(item) {
           <strong>${toolName}</strong>
           <small>${roleText}</small>
         </span>
-        <i aria-hidden="true">↗</i>
       </button>
     `;
   }).join('');

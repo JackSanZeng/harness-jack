@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { addPacket, darkMetal, glassMaterial, glowMaterial, makeAnnotation, makeBeam, makeCore, makeNode, makePylon, makeRing, makeTrack } from './primitives.js';
+import { addPacket, darkMetal, edgeMaterial, glassMaterial, glowMaterial, lineMaterial, makeAnnotation, makeBeam, makeCore, makeNode, makePylon, makeRing, makeTrack, registerTheme } from './primitives.js';
 
 function augmented(color) {
   const group = new THREE.Group();
@@ -103,7 +103,7 @@ function planExecute(color) {
   const grid = new THREE.GridHelper(3.1, 10, '#62717e', '#29343d');
   grid.position.y = 0.09;
   grid.material.transparent = true;
-  grid.material.opacity = 0.2;
+  registerTheme(grid.material, { opacity: 0.2 }, { opacity: 0.3 });
   group.add(grid);
 
   const start = new THREE.Vector3(-1.25, 0.65, 0.65);
@@ -130,7 +130,7 @@ function planExecute(color) {
   obstacle.position.copy(mainPoints[2]);
   const obstacleEdges = new THREE.LineSegments(
     new THREE.EdgesGeometry(obstacle.geometry),
-    new THREE.LineBasicMaterial({ color: '#c97985', transparent: true, opacity: 0.75 }),
+    edgeMaterial('#c97985', 0.75),
   );
   obstacle.add(obstacleEdges);
   const scanRing = makeRing(0.28, '#c97985', 0.012, 0.7);
@@ -244,7 +244,7 @@ function orchestrator(color) {
   commandRim.position.y = 0.9;
   const scheduler = new THREE.Mesh(
     new THREE.RingGeometry(0.39, 0.54, 48, 1, 0, Math.PI * 0.42),
-    new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.7, side: THREE.DoubleSide }),
+    lineMaterial(color, 0.7, { side: THREE.DoubleSide }),
   );
   scheduler.rotation.x = -Math.PI / 2;
   scheduler.position.y = 1.38;

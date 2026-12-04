@@ -62,7 +62,6 @@ export function createPaperReader({ onJumpParadigm } = {}) {
       ${matchedParadigm ? `
         <button type="button" class="tool-official reader-jump-btn" data-reader-jump="${paper.paradigmId}">
           <span>${t.jumpParadigm} (${pName})</span>
-          <i aria-hidden="true">→</i>
         </button>
       ` : ''}
     `;
@@ -96,7 +95,6 @@ export function createPaperReader({ onJumpParadigm } = {}) {
           <footer class="reader-digest-foot">
             <a class="tool-official" href="${paper.url}" target="_blank" rel="noopener noreferrer">
               <span>${isEn ? 'Open Original Engineering Blog' : '访问 Anthropic 官方英文全文'}</span>
-              <span aria-hidden="true">↗</span>
             </a>
           </footer>
         </article>

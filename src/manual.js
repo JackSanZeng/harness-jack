@@ -74,8 +74,8 @@ export function createManualPage() {
           </div>
         </div>
         <div class="manual-hero-links">
-          <a class="mini-action-btn" href="${sheet.docUrl || toolLinks[tool.id]}" target="_blank" rel="noopener noreferrer">${isEn ? 'Official CLI Docs ↗' : '官方命令行文档 ↗'}</a>
-          ${tool.openSource ? `<a class="mini-action-btn manual-link-ghost" href="${tool.openSource}" target="_blank" rel="noopener noreferrer">GitHub ↗</a>` : ''}
+          <a class="mini-action-btn" href="${sheet.docUrl || toolLinks[tool.id]}" target="_blank" rel="noopener noreferrer">${isEn ? 'Official CLI docs' : '官方命令行文档'}</a>
+          ${tool.openSource ? `<a class="mini-action-btn manual-link-ghost" href="${tool.openSource}" target="_blank" rel="noopener noreferrer">GitHub</a>` : ''}
         </div>
       </div>
 

@@ -2,7 +2,6 @@ import geminiSvg from '../../public/logos/google-antigravity.svg?raw';
 import claudeDesktop from '../../public/logos/claude-desktop.svg?raw';
 import chatgpt from '../../public/logos/chatgpt.svg?raw';
 import deepseekHarness from '../../public/logos/deepseek-harness.svg?raw';
-import minimaxCode from '../../public/logos/minimax-code.svg?raw';
 import grokbot from '../../public/logos/grokbot.svg?raw';
 import hermes from '../../public/logos/hermes.svg?raw';
 import n8n from '../../public/logos/n8n.svg?raw';
@@ -14,6 +13,7 @@ import doubaoSvg from '../../public/logos/doubao-work.svg?raw';
 const imgLogos = {
   'google-antigravity': '/logos/app-google-antigravity.png',
   'kimi-code': '/logos/app-kimi-code.png',
+  'minimax-code': '/logos/app-minimax-code.png',
   stepcode: '/logos/app-stepcode.png',
   today: '/logos/app-today.png',
   workbuddy: '/logos/app-workbuddy.png',
@@ -36,7 +36,6 @@ const rawLogos = {
   'claude-desktop': claudeDesktop,
   chatgpt,
   'deepseek-harness': deepseekHarness,
-  'minimax-code': minimaxCode,
   grokbot,
   hermes,
   n8n,

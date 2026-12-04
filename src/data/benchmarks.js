@@ -10,6 +10,11 @@ export const benchmarkScenarioFilters = {
 
 export const benchmarkCategories = benchmarkTypeFilters;
 
+export const benchmarkScopeLabels = {
+  zh: { model: '模型单测', harness: 'Harness + 模型' },
+  en: { model: 'Model Only', harness: 'Harness + Model' },
+};
+
 export const benchmarks = [
   /* ===== 专业实测 (Official Authoritative Benchmarks) ===== */
   {
@@ -227,6 +232,7 @@ export const benchmarks = [
   {
     id: 'bird-bicycle',
     kind: 'casual',
+    testScope: 'model',
     code: 'LITE · 01',
     scenario: 'visual',
     paradigmId: 'evaluator',
@@ -253,6 +259,7 @@ export const benchmarks = [
   {
     id: 'clean-c-drive',
     kind: 'casual',
+    testScope: 'harness',
     code: 'LITE · 02',
     scenario: 'system',
     paradigmId: 'plan-execute',
@@ -279,6 +286,7 @@ export const benchmarks = [
   {
     id: 'make-video',
     kind: 'casual',
+    testScope: 'harness',
     code: 'LITE · 03',
     scenario: 'visual',
     paradigmId: 'orchestrator',
@@ -305,6 +313,7 @@ export const benchmarks = [
   {
     id: 'fix-repo-bug',
     kind: 'casual',
+    testScope: 'harness',
     code: 'LITE · 04',
     scenario: 'coding',
     paradigmId: 'agent-loop',
@@ -331,6 +340,7 @@ export const benchmarks = [
   {
     id: 'parallel-research',
     kind: 'casual',
+    testScope: 'harness',
     code: 'LITE · 05',
     scenario: 'agent',
     paradigmId: 'orchestrator',
@@ -357,6 +367,7 @@ export const benchmarks = [
   {
     id: 'playable-physics-game',
     kind: 'casual',
+    testScope: 'model',
     code: 'LITE · 06',
     scenario: 'visual',
     paradigmId: 'agent-loop',
@@ -383,6 +394,7 @@ export const benchmarks = [
   {
     id: 'studio-theme-overhaul',
     kind: 'casual',
+    testScope: 'harness',
     code: 'LITE · 07',
     scenario: 'visual',
     paradigmId: 'plan-execute',
@@ -409,6 +421,7 @@ export const benchmarks = [
   {
     id: 'ci-watchdog',
     kind: 'casual',
+    testScope: 'harness',
     code: 'LITE · 08',
     scenario: 'agent',
     paradigmId: 'persistent',

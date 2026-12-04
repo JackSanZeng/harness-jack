@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import { CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 
 let brushedTexture;
+let glowTexture;
 
 function getBrushedTexture() {
   if (brushedTexture) return brushedTexture;
@@ -29,6 +31,85 @@ function getBrushedTexture() {
   return brushedTexture;
 }
 
+function getGlowTexture() {
+  if (glowTexture) return glowTexture;
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 128;
+  const context = canvas.getContext('2d');
+  const gradient = context.createRadialGradient(64, 64, 0, 64, 64, 64);
+  gradient.addColorStop(0, 'rgba(255, 255, 255, 1)');
+  gradient.addColorStop(0.24, 'rgba(255, 255, 255, 0.55)');
+  gradient.addColorStop(0.6, 'rgba(255, 255, 255, 0.13)');
+  gradient.addColorStop(1, 'rgba(255, 255, 255, 0)');
+  context.fillStyle = gradient;
+  context.fillRect(0, 0, 128, 128);
+  glowTexture = new THREE.CanvasTexture(canvas);
+  glowTexture.colorSpace = THREE.SRGBColorSpace;
+  return glowTexture;
+}
+
+export function toLightSignalColor(source) {
+  const color = source instanceof THREE.Color ? source : new THREE.Color(source);
+  const hsl = color.getHSL({ h: 0, s: 0, l: 0 });
+  if (hsl.s < 0.16 && hsl.l > 0.76) return new THREE.Color('#1c4f63');
+  if (hsl.s < 0.16) {
+    return new THREE.Color().setHSL(0.55, 0.16, THREE.MathUtils.clamp(0.34 + (hsl.l - 0.25) * 0.25, 0.3, 0.5));
+  }
+  return new THREE.Color().setHSL(
+    hsl.h,
+    Math.min(0.7, Math.max(hsl.s * 1.15, 0.4)),
+    THREE.MathUtils.clamp(hsl.l * 0.56, 0.28, 0.44),
+  );
+}
+
+function toLightHousingColor(source) {
+  const color = new THREE.Color(source);
+  const hsl = color.getHSL({ h: 0, s: 0, l: 0 });
+  if (hsl.s > 0.2 && (hsl.h > 0.85 || hsl.h < 0.08)) return '#ecdcd9';
+  const lightness = THREE.MathUtils.clamp(0.8 + hsl.l * 0.1, 0.8, 0.88);
+  return new THREE.Color().setHSL(0.55, 0.11, lightness);
+}
+
+export function registerTheme(material, dark, light) {
+  material.userData.themes = { dark, light };
+  return material;
+}
+
+export function applyMaterialTheme(material, theme) {
+  const variants = material.userData.themes;
+  if (!variants) return false;
+  const values = variants[theme] || variants.dark;
+  if (!values) return false;
+  let recompile = false;
+  if (values.color !== undefined) material.color.set(values.color);
+  if (values.emissive !== undefined && material.emissive) material.emissive.set(values.emissive);
+  if (values.emissiveIntensity !== undefined && material.emissiveIntensity !== undefined) {
+    material.emissiveIntensity = values.emissiveIntensity;
+  }
+  if (values.roughness !== undefined && material.roughness !== undefined) material.roughness = values.roughness;
+  if (values.metalness !== undefined && material.metalness !== undefined) material.metalness = values.metalness;
+  if (values.opacity !== undefined) {
+    material.opacity = values.opacity;
+    material.userData.themeOpacity = values.opacity;
+  }
+  if (values.transmission !== undefined && material.transmission !== undefined && material.transmission !== values.transmission) {
+    material.transmission = values.transmission;
+    recompile = true;
+  }
+  if (values.envMapIntensity !== undefined && material.envMapIntensity !== undefined) {
+    material.envMapIntensity = values.envMapIntensity;
+  }
+  if (values.transparent !== undefined && material.transparent !== values.transparent) {
+    material.transparent = values.transparent;
+    recompile = true;
+  }
+  if (values.depthWrite !== undefined) material.depthWrite = values.depthWrite;
+  if (values.blending !== undefined) material.blending = values.blending;
+  if (recompile) material.needsUpdate = true;
+  return true;
+}
+
 export function glowMaterial(color, intensity = 1.4) {
   const material = new THREE.MeshStandardMaterial({
     color,
@@ -39,94 +120,184 @@ export function glowMaterial(color, intensity = 1.4) {
   });
   material.userData.role = 'glow';
   material.userData.accent = color;
-  return material;
+  const signal = toLightSignalColor(color);
+  return registerTheme(material,
+    { color, emissive: color, emissiveIntensity: intensity },
+    { color: signal, emissive: signal, emissiveIntensity: Math.min(0.24, intensity * 0.14), roughness: 0.5, metalness: 0.1 },
+  );
 }
 
 export function darkMetal(color = '#1a2832') {
   const texture = getBrushedTexture();
   const material = new THREE.MeshStandardMaterial({
     color,
-    roughness: 0.62,
-    metalness: 0.9,
+    roughness: 0.44,
+    metalness: 0.92,
     roughnessMap: texture,
     bumpMap: texture,
-    bumpScale: 0.012,
+    bumpScale: 0.01,
+    envMapIntensity: 1.2,
   });
   material.userData.role = 'housing';
-  return material;
+  return registerTheme(material,
+    { color, roughness: 0.44, metalness: 0.92, envMapIntensity: 1.2 },
+    { color: toLightHousingColor(color), roughness: 0.52, metalness: 0.06, envMapIntensity: 0.9 },
+  );
 }
 
 export function glassMaterial(color) {
   const material = new THREE.MeshPhysicalMaterial({
     color,
     emissive: color,
-    emissiveIntensity: 0.1,
-    transparent: true,
-    opacity: 0.14,
-    roughness: 0.2,
-    metalness: 0.05,
-    transmission: 0.55,
-    thickness: 0.18,
-    depthWrite: false,
+    emissiveIntensity: 0.12,
+    roughness: 0.08,
+    metalness: 0,
+    transmission: 0.86,
+    thickness: 0.42,
+    ior: 1.48,
+    attenuationColor: new THREE.Color(color),
+    attenuationDistance: 1.6,
+    clearcoat: 1,
+    clearcoatRoughness: 0.08,
+    envMapIntensity: 1.5,
   });
   material.userData.role = 'glass';
   material.userData.accent = color;
-  return material;
+  material.userData.noAO = true;
+  const tint = toLightSignalColor(color).lerp(new THREE.Color('#fafcff'), 0.34);
+  return registerTheme(material,
+    { color, emissive: color, emissiveIntensity: 0.12, transmission: 0.86, opacity: 1, transparent: false, depthWrite: true },
+    { color: tint, emissive: tint, emissiveIntensity: 0.03, transmission: 0, opacity: 0.2, transparent: true, depthWrite: false, roughness: 0.16, envMapIntensity: 1.0 },
+  );
+}
+
+export function lineMaterial(color, opacity = 0.6, options = {}) {
+  const material = new THREE.MeshBasicMaterial({
+    color,
+    transparent: true,
+    opacity,
+    side: options.side ?? THREE.FrontSide,
+    depthWrite: options.depthWrite ?? false,
+  });
+  material.userData.role = 'line';
+  material.userData.accent = color;
+  material.userData.noAO = true;
+  return registerTheme(material,
+    { color, opacity },
+    { color: toLightSignalColor(color), opacity: Math.min(0.92, opacity * 1.5) },
+  );
+}
+
+export function edgeMaterial(color, opacity = 0.6) {
+  const material = new THREE.LineBasicMaterial({ color, transparent: true, opacity });
+  material.userData.role = 'wire';
+  material.userData.accent = color;
+  material.userData.noAO = true;
+  return registerTheme(material,
+    { color, opacity },
+    { color: toLightSignalColor(color), opacity: Math.min(0.92, opacity * 1.3) },
+  );
+}
+
+export function makeGlowSprite(color, size = 1, opacity = 0.5) {
+  const material = new THREE.SpriteMaterial({
+    map: getGlowTexture(),
+    color,
+    transparent: true,
+    opacity,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    fog: false,
+  });
+  material.userData.role = 'halo';
+  material.userData.accent = color;
+  material.userData.noAO = true;
+  registerTheme(material,
+    { color, opacity, blending: THREE.AdditiveBlending },
+    { color: toLightSignalColor(color), opacity: Math.min(0.07, opacity * 0.14), blending: THREE.NormalBlending },
+  );
+  const sprite = new THREE.Sprite(material);
+  sprite.scale.setScalar(size);
+  sprite.userData.noAO = true;
+  return sprite;
 }
 
 export function makeCore(color, radius = 0.3) {
   const group = new THREE.Group();
-  const shell = new THREE.Mesh(new THREE.IcosahedronGeometry(radius, 2), glassMaterial(color));
-  const heart = new THREE.Mesh(new THREE.IcosahedronGeometry(radius * 0.44, 1), glowMaterial(color, 1.45));
-  const cageMat = new THREE.MeshBasicMaterial({ color, wireframe: true, transparent: true, opacity: 0.34 });
-  cageMat.userData.role = 'wire';
-  cageMat.userData.accent = color;
-  const cage = new THREE.Mesh(new THREE.IcosahedronGeometry(radius * 1.18, 1), cageMat);
-  group.add(shell, heart, cage);
+  const shell = new THREE.Mesh(new THREE.IcosahedronGeometry(radius, 4), glassMaterial(color));
+  shell.userData.noAO = true;
+  const heart = new THREE.Mesh(new THREE.IcosahedronGeometry(radius * 0.46, 1), glowMaterial(color, 1.7));
+  heart.castShadow = true;
+  heart.userData.noAO = true;
+
+  const cageMaterial = new THREE.MeshBasicMaterial({ color, wireframe: true, transparent: true, opacity: 0.2 });
+  cageMaterial.userData.role = 'wire';
+  cageMaterial.userData.accent = color;
+  cageMaterial.userData.noAO = true;
+  registerTheme(cageMaterial,
+    { color, opacity: 0.2 },
+    { color: toLightSignalColor(color), opacity: 0.32 },
+  );
+  const cage = new THREE.Mesh(new THREE.IcosahedronGeometry(radius * 1.2, 1), cageMaterial);
+  cage.userData.noAO = true;
+
+  const flare = makeGlowSprite(color, radius * 4.4, 0.42);
+  group.add(shell, heart, cage, flare);
   group.userData.heart = heart;
+  group.userData.shell = shell;
+  group.userData.cage = cage;
+  group.userData.flare = flare;
   return group;
 }
 
 export function makeRing(radius, color, tube = 0.012, opacity = 0.65) {
-  const material = new THREE.MeshBasicMaterial({ color, transparent: true, opacity });
-  material.userData.role = 'line';
-  material.userData.accent = color;
-  const ring = new THREE.Mesh(new THREE.TorusGeometry(radius, tube, 6, 96), material);
+  const ring = new THREE.Mesh(
+    new THREE.TorusGeometry(radius, tube, 10, 144),
+    lineMaterial(color, opacity),
+  );
   ring.rotation.x = Math.PI / 2;
+  ring.userData.noAO = true;
   return ring;
 }
 
 export function makeNode(color, shape = 'sphere', size = 0.18) {
   let geometry;
-  if (shape === 'box') geometry = new THREE.BoxGeometry(size * 1.5, size * 1.5, size * 1.5);
-  else if (shape === 'octa') geometry = new THREE.OctahedronGeometry(size);
-  else if (shape === 'cylinder') geometry = new THREE.CylinderGeometry(size * 0.72, size * 0.72, size * 1.5, 12);
-  else geometry = new THREE.SphereGeometry(size, 16, 12);
+  if (shape === 'box') geometry = new RoundedBoxGeometry(size * 1.5, size * 1.5, size * 1.5, 3, size * 0.17);
+  else if (shape === 'octa') geometry = new THREE.OctahedronGeometry(size, 0);
+  else if (shape === 'cylinder') geometry = new THREE.CylinderGeometry(size * 0.72, size * 0.72, size * 1.5, 28);
+  else geometry = new THREE.SphereGeometry(size, 28, 18);
+
   const group = new THREE.Group();
   const baseColor = new THREE.Color(color).multiplyScalar(0.16);
+  const signal = toLightSignalColor(color);
   const nodeMat = new THREE.MeshStandardMaterial({
     color: baseColor,
     emissive: color,
-    emissiveIntensity: 0.18,
-    roughness: 0.3,
-    metalness: 0.85,
+    emissiveIntensity: 0.2,
+    roughness: 0.28,
+    metalness: 0.88,
+    envMapIntensity: 1.3,
   });
   nodeMat.userData.role = 'node-body';
   nodeMat.userData.accent = color;
+  registerTheme(nodeMat,
+    { color: baseColor, emissive: color, emissiveIntensity: 0.2, roughness: 0.28, metalness: 0.88 },
+    { color: new THREE.Color('#f6f8fa').lerp(signal, 0.26), emissive: signal, emissiveIntensity: 0.05, roughness: 0.36, metalness: 0.08 },
+  );
   const node = new THREE.Mesh(geometry, nodeMat);
-  const haloMat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.035, depthWrite: false });
-  haloMat.userData.role = 'halo';
-  haloMat.userData.accent = color;
-  const halo = new THREE.Mesh(new THREE.SphereGeometry(size * 1.38, 12, 8), haloMat);
-  group.add(node, halo);
-  if (shape !== 'sphere') {
-    const edgeMat = new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.5 });
-    edgeMat.userData.role = 'wire';
-    edgeMat.userData.accent = color;
-    const edges = new THREE.LineSegments(new THREE.EdgesGeometry(geometry), edgeMat);
+  node.castShadow = true;
+  node.receiveShadow = true;
+  group.add(node);
+
+  group.add(makeGlowSprite(color, size * 3.6, 0.3));
+
+  if (shape === 'octa' || shape === 'cylinder') {
+    const edges = new THREE.LineSegments(new THREE.EdgesGeometry(geometry, 25), edgeMaterial(color, 0.5));
+    edges.userData.noAO = true;
     group.add(edges);
   }
-  const indicator = new THREE.Mesh(new THREE.SphereGeometry(size * 0.18, 8, 6), glowMaterial(color, 1.8));
+
+  const indicator = new THREE.Mesh(new THREE.SphereGeometry(size * 0.18, 12, 8), glowMaterial(color, 1.9));
   indicator.position.set(0, size * 0.82, size * 0.35);
   group.add(indicator);
   group.userData.node = node;
@@ -134,25 +305,18 @@ export function makeNode(color, shape = 'sphere', size = 0.18) {
 }
 
 export function makeTrack(points, color, options = {}) {
-  const { closed = false, radius = 0.014, opacity = 0.34, dashed = false } = options;
+  const { closed = false, radius = 0.014, opacity = 0.34 } = options;
   const curve = new THREE.CatmullRomCurve3(points, closed, 'catmullrom', 0.35);
-  const material = dashed
-    ? new THREE.MeshBasicMaterial({ color, transparent: true, opacity, wireframe: true })
-    : new THREE.MeshBasicMaterial({ color, transparent: true, opacity });
-  material.userData.role = 'track';
-  material.userData.accent = color;
-  const mesh = new THREE.Mesh(new THREE.TubeGeometry(curve, 96, radius, 5, closed), material);
+  const material = lineMaterial(color, opacity);
+  const mesh = new THREE.Mesh(new THREE.TubeGeometry(curve, 120, radius, 8, closed), material);
+  mesh.userData.noAO = true;
   return { curve, mesh, material };
 }
 
 export function addPacket(group, track, color, options = {}) {
   const { speed = 0.12, offset = 0, size = 0.055, reverse = false } = options;
-  const packet = new THREE.Mesh(new THREE.SphereGeometry(size, 10, 8), glowMaterial(color, 3));
-  const tailMat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.12, depthWrite: false });
-  tailMat.userData.role = 'halo';
-  tailMat.userData.accent = color;
-  const tail = new THREE.Mesh(new THREE.SphereGeometry(size * 1.9, 8, 6), tailMat);
-  packet.add(tail);
+  const packet = new THREE.Mesh(new THREE.SphereGeometry(size, 16, 12), glowMaterial(color, 3));
+  packet.add(makeGlowSprite(color, size * 7.5, 0.55));
   group.add(packet);
   return (time) => {
     let phase = (time * speed + offset) % 1;
@@ -171,32 +335,75 @@ export function makeBeam(start, end, color, radius = 0.012, opacity = 0.35) {
 
 export function makePedestal(color) {
   const group = new THREE.Group();
-  const base = new THREE.Mesh(new THREE.CylinderGeometry(1.64, 1.78, 0.2, 64), darkMetal('#111c25'));
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(1.62, 1.76, 0.2, 96), darkMetal('#101a22'));
   base.position.y = -0.12;
-  const inset = new THREE.Mesh(new THREE.CylinderGeometry(1.47, 1.47, 0.04, 64), darkMetal('#1b2a34'));
-  inset.position.y = 0.01;
-  const rim = makeRing(1.59, color, 0.014, 0.48);
-  rim.position.y = 0.015;
-  const innerRim = makeRing(1.32, color, 0.006, 0.18);
-  innerRim.position.y = 0.035;
-  const topPlateMat = new THREE.MeshStandardMaterial({ color: '#344149', roughness: 0.5, metalness: 0.94, side: THREE.DoubleSide });
+  base.castShadow = true;
+  base.receiveShadow = true;
+
+  const inset = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.5, 0.05, 96), darkMetal('#18242e'));
+  inset.position.y = 0;
+  inset.receiveShadow = true;
+
+  const topPlateMat = new THREE.MeshStandardMaterial({ color: '#2d3a43', roughness: 0.42, metalness: 0.95, envMapIntensity: 1.2 });
   topPlateMat.userData.role = 'plate';
-  const topPlate = new THREE.Mesh(new THREE.RingGeometry(1.33, 1.47, 64), topPlateMat);
+  registerTheme(topPlateMat,
+    { color: '#2d3a43', roughness: 0.42, metalness: 0.95 },
+    { color: '#e2e9ee', roughness: 0.5, metalness: 0.12 },
+  );
+  const topPlate = new THREE.Mesh(new THREE.RingGeometry(1.3, 1.5, 96), topPlateMat);
   topPlate.rotation.x = -Math.PI / 2;
-  topPlate.position.y = 0.038;
-  const brassMat = new THREE.MeshStandardMaterial({ color: '#806b43', roughness: 0.38, metalness: 0.96 });
+  topPlate.position.y = 0.03;
+  topPlate.receiveShadow = true;
+
+  const rim = makeRing(1.56, color, 0.016, 0.55);
+  rim.position.y = 0.035;
+  const innerRim = makeRing(1.28, color, 0.007, 0.22);
+  innerRim.position.y = 0.045;
+
+  const brassMat = new THREE.MeshStandardMaterial({ color: '#8a6f42', roughness: 0.34, metalness: 0.96, envMapIntensity: 1.3 });
   brassMat.userData.role = 'brass';
-  const brassTrim = new THREE.Mesh(new THREE.TorusGeometry(1.685, 0.022, 8, 96), brassMat);
+  registerTheme(brassMat,
+    { color: '#8a6f42', roughness: 0.34, metalness: 0.96 },
+    { color: '#b48d4c', roughness: 0.36, metalness: 0.7 },
+  );
+  const brassTrim = new THREE.Mesh(new THREE.TorusGeometry(1.7, 0.02, 10, 128), brassMat);
   brassTrim.rotation.x = Math.PI / 2;
-  brassTrim.position.y = -0.08;
-  group.add(base, inset, topPlate, rim, innerRim, brassTrim);
+  brassTrim.position.y = -0.09;
+
+  const socketMaterial = new THREE.MeshBasicMaterial({
+    map: getGlowTexture(),
+    color,
+    transparent: true,
+    opacity: 0.34,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  socketMaterial.userData.role = 'halo';
+  socketMaterial.userData.accent = color;
+  socketMaterial.userData.noAO = true;
+  registerTheme(socketMaterial,
+    { color, opacity: 0.34, blending: THREE.AdditiveBlending },
+    { color: toLightSignalColor(color), opacity: 0.06, blending: THREE.NormalBlending },
+  );
+  const socket = new THREE.Mesh(new THREE.CircleGeometry(1.26, 64), socketMaterial);
+  socket.rotation.x = -Math.PI / 2;
+  socket.position.y = 0.05;
+  socket.userData.noAO = true;
+
+  group.add(base, inset, topPlate, rim, innerRim, brassTrim, socket);
+
   const boltMaterial = new THREE.MeshStandardMaterial({ color: '#718087', roughness: 0.32, metalness: 1 });
   boltMaterial.userData.role = 'bolt';
+  registerTheme(boltMaterial,
+    { color: '#718087', roughness: 0.32, metalness: 1 },
+    { color: '#9aa6ae', roughness: 0.4, metalness: 0.55 },
+  );
   const slotMaterial = new THREE.MeshBasicMaterial({ color: '#11181c' });
   slotMaterial.userData.role = 'slot';
+  registerTheme(slotMaterial, { color: '#11181c' }, { color: '#b9c4cc' });
   for (let i = 0; i < 10; i += 1) {
     const angle = (i / 10) * Math.PI * 2;
-    const bolt = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.026, 12), boltMaterial);
+    const bolt = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.026, 14), boltMaterial);
     bolt.position.set(Math.cos(angle) * 1.395, 0.062, Math.sin(angle) * 1.395);
     const slot = new THREE.Mesh(new THREE.BoxGeometry(0.044, 0.006, 0.008), slotMaterial);
     slot.position.copy(bolt.position);
@@ -204,26 +411,30 @@ export function makePedestal(color) {
     slot.rotation.y = angle * 1.7;
     group.add(bolt, slot);
   }
+
   for (let i = 0; i < 32; i += 1) {
     const angle = (i / 32) * Math.PI * 2;
-    const tickMat = new THREE.MeshBasicMaterial({ color: i % 4 === 0 ? color : '#53656f', transparent: true, opacity: 0.5 });
-    tickMat.userData.role = 'tick';
+    const tickMaterial = lineMaterial(i % 4 === 0 ? color : '#53656f', 0.5, { depthWrite: true });
     const tick = new THREE.Mesh(
       new THREE.BoxGeometry(i % 4 === 0 ? 0.11 : 0.055, 0.014, 0.012),
-      tickMat,
+      tickMaterial,
     );
     tick.position.set(Math.cos(angle) * 1.51, 0.045, Math.sin(angle) * 1.51);
     tick.rotation.y = -angle;
+    tick.userData.noAO = true;
     group.add(tick);
   }
-  return { group, base };
+
+  return { group, base, rim, socket };
 }
 
+// Annotations render the title only: the scene stays readable and the mono subtitle is dropped.
 export function makeAnnotation(title, subtitle, className = '', i18nKey = '') {
   const element = document.createElement('div');
   element.className = `model-tag ${className}`.trim();
   if (i18nKey) element.dataset.i18nAnnotation = i18nKey;
-  element.innerHTML = `<strong>${title}</strong>${subtitle ? `<small>${subtitle}</small>` : ''}`;
+  element.innerHTML = `<strong>${title}</strong>`;
+  void subtitle;
   const label = new CSS2DObject(element);
   label.userData.annotationElement = element;
   return label;
@@ -231,11 +442,14 @@ export function makeAnnotation(title, subtitle, className = '', i18nKey = '') {
 
 export function makePylon(color, height = 0.42) {
   const group = new THREE.Group();
-  const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.075, height, 8), darkMetal('#283640'));
+  const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.07, height, 12), darkMetal('#283640'));
   stem.position.y = height / 2;
+  stem.castShadow = true;
+  const foot = makeRing(0.11, color, 0.008, 0.4);
+  foot.position.y = 0.012;
   const cap = makeNode(color, 'octa', 0.105);
   cap.position.y = height + 0.04;
-  group.add(stem, cap);
+  group.add(stem, foot, cap);
   group.userData.cap = cap;
   return group;
 }

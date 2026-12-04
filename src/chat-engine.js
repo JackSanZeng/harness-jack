@@ -86,6 +86,119 @@ export function sanitizeSvgMarkup(rawText) {
   return /<svg\b[\s\S]*<\/svg>$/i.test(svg.trim()) ? svg.trim() : null;
 }
 
+const ALLOWED_HTML_TAGS = new Set([
+  'html', 'head', 'body', 'title', 'style', 'main', 'section', 'article', 'header', 'footer', 'nav', 'aside',
+  'div', 'span', 'p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'ul', 'ol', 'li', 'dl', 'dt', 'dd',
+  'table', 'thead', 'tbody', 'tfoot', 'tr', 'th', 'td', 'pre', 'code', 'blockquote', 'hr', 'br',
+  'strong', 'em', 'b', 'i', 'u', 's', 'small', 'sub', 'sup', 'mark', 'abbr',
+  'img', 'svg', 'g', 'defs', 'lineargradient', 'radialgradient', 'stop', 'path', 'circle', 'ellipse', 'rect',
+  'line', 'polyline', 'polygon', 'text', 'tspan', 'animate', 'animatetransform', 'animatemotion', 'mpath',
+  'button', 'label', 'canvas',
+]);
+
+const DROP_HTML_WITH_CONTENT = new Set(['script', 'iframe', 'object', 'embed', 'link', 'meta', 'base', 'form', 'input', 'textarea', 'select', 'option']);
+
+function sanitizeCssText(css) {
+  return String(css || '')
+    .replace(/@import\s+[^;]+;?/gi, '')
+    .replace(/expression\s*\([^)]*\)/gi, '')
+    .replace(/javascript\s*:|vbscript\s*:/gi, '')
+    .replace(/url\s*\(\s*(['"]?)(?!data:image\/)[^)]*\)\s*/gi, 'url($1)');
+}
+
+function safeHtmlUrl(value) {
+  const normalized = decodeBasicEntities(value).replace(/[\u0000-\u0020]+/g, '').toLowerCase();
+  return !/^(?:javascript|vbscript|file):/.test(normalized) && !/^data:(?!image\/)/.test(normalized);
+}
+
+function extractHtmlCandidate(rawText) {
+  const fenced = rawText.match(/```html\s*([\s\S]*?)```/i);
+  if (fenced) return fenced[1].trim();
+  const document = rawText.match(/<html\b[\s\S]*?<\/html>/i);
+  if (document) return document[0].trim();
+  if (/<svg\b/i.test(rawText)) return null;
+  if (/<(?:!doctype\s+html|body|main|section|article|div|head|style|button|canvas)\b/i.test(rawText) && /<\/(?:body|main|section|article|div|head|style|button|canvas)>/i.test(rawText)) {
+    const start = rawText.search(/<(?:!doctype\s+html|body|main|section|article|div|head|style|button|canvas)\b/i);
+    const end = rawText.lastIndexOf('>');
+    return start >= 0 && end > start ? rawText.slice(start, end + 1).trim() : null;
+  }
+  return null;
+}
+
+export function sanitizeHtmlMarkup(rawText) {
+  if (!rawText || typeof rawText !== 'string') return null;
+  let html = extractHtmlCandidate(rawText);
+  if (!html) return null;
+
+  let prev;
+  do {
+    prev = html;
+    html = html
+      .replace(/<\s*(script|iframe|object|embed|link|meta|base|form|input|textarea|select|option)\b[^>]*>[\s\S]*?<\s*\/\s*\1\s*>/gi, '')
+      .replace(/<\s*(script|iframe|object|embed|link|meta|base|form|input|textarea|select|option)\b[^>]*\/?\s*>/gi, '')
+      .replace(/([\s/])on[a-z0-9_-]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s/>]+)/gi, '$1');
+  } while (html !== prev);
+
+  html = html.replace(/\s([a-z0-9:_-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s/>]+))/gi, (full, attrName, dVal, sVal, uVal) => {
+    const lowerAttr = attrName.toLowerCase();
+    const val = dVal ?? sVal ?? uVal ?? '';
+    if (lowerAttr.startsWith('on') || lowerAttr === 'srcdoc' || lowerAttr === 'nonce') return '';
+    if ((lowerAttr === 'href' || lowerAttr === 'src' || lowerAttr === 'xlink:href') && !safeHtmlUrl(val)) return ` ${attrName}="#"`;
+    if (lowerAttr === 'style') return ` style="${sanitizeCssText(val).replace(/"/g, '&quot;')}"`;
+    return full;
+  });
+  html = html.replace(/<style\b[^>]*>([\s\S]*?)<\/style>/gi, (full, css) => `<style>${sanitizeCssText(css)}</style>`);
+
+  if (typeof DOMParser !== 'undefined') {
+    try {
+      const doc = new DOMParser().parseFromString(html, 'text/html');
+      const cleanNode = (el) => {
+        const tag = el.tagName.toLowerCase();
+        if (DROP_HTML_WITH_CONTENT.has(tag)) {
+          el.remove();
+          return;
+        }
+        if (!ALLOWED_HTML_TAGS.has(tag)) {
+          el.replaceWith(...el.childNodes);
+          return;
+        }
+        if (tag === 'style') {
+          el.textContent = sanitizeCssText(el.textContent);
+          return;
+        }
+        for (const attr of [...el.attributes]) {
+          const name = attr.name.toLowerCase();
+          const value = attr.value;
+          if (name.startsWith('on') || name === 'srcdoc' || name === 'nonce' || name === 'integrity') {
+            el.removeAttribute(attr.name);
+            continue;
+          }
+          if ((name === 'href' || name === 'src' || name === 'xlink:href') && !safeHtmlUrl(value)) {
+            el.removeAttribute(attr.name);
+            continue;
+          }
+          if (name === 'style') el.setAttribute('style', sanitizeCssText(value));
+        }
+        for (const child of [...el.children]) cleanNode(child);
+      };
+      for (const child of [...doc.body.children]) cleanNode(child);
+      return doc.body.innerHTML.trim() || null;
+    } catch {
+      return null;
+    }
+  }
+
+  return html.trim() || null;
+}
+
+export function extractPreviewMarkup(rawText) {
+  const svg = sanitizeSvgMarkup(rawText);
+  if (svg) return { type: 'svg', markup: svg };
+  const html = sanitizeHtmlMarkup(rawText);
+  if (html) return { type: 'html', markup: html };
+  return null;
+}
+
 export async function parseSseEventStream(readableStream, onEvent) {
   if (!readableStream) return;
   const reader = readableStream.getReader();

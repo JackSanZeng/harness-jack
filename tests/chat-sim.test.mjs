@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   sanitizeSvgMarkup,
+  sanitizeHtmlMarkup,
+  extractPreviewMarkup,
   parseSseEventStream,
   runSimulatedStream,
   runLiveChatStream,
@@ -24,6 +26,32 @@ test('sanitizeSvgMarkup extracts SVG and neutralizes XSS vectors cleanly', () =>
   assert.ok(!safe.toLowerCase().includes('javascript:'));
   assert.ok(safe.includes('<animateTransform'));
   assert.equal(sanitizeSvgMarkup('Plain text with no svg tag'), null);
+});
+
+test('sanitizes HTML previews and detects SVG/HTML markup for live rendering', () => {
+  const dirtyHtml = [
+    '```html',
+    '<!doctype html><html><head><style>@import url(https://evil.com/x.css); body{color:red}</style></head><body onload="alert(1)">',
+    '<script>fetch("https://evil.com")</script><iframe src="https://evil.com"></iframe>',
+    '<div style="background:url(javascript:alert(2))" onclick="hack()"><h1>Hello</h1><img src="x" onerror="alert(3)"></div>',
+    '</body></html>',
+    '```',
+  ].join('\n');
+  const safe = sanitizeHtmlMarkup(dirtyHtml);
+  assert.ok(safe && safe.includes('<h1>Hello</h1>'));
+  assert.ok(!safe.toLowerCase().includes('<script'));
+  assert.ok(!safe.toLowerCase().includes('<iframe'));
+  assert.ok(!safe.toLowerCase().includes('onload'));
+  assert.ok(!safe.toLowerCase().includes('onclick'));
+  assert.ok(!safe.toLowerCase().includes('onerror'));
+  assert.ok(!safe.toLowerCase().includes('javascript:'));
+  assert.ok(!safe.toLowerCase().includes('@import'));
+
+  const svgPreview = extractPreviewMarkup('```svg\n<svg viewBox="0 0 10 10"><circle r="5"/></svg>\n```');
+  assert.equal(svgPreview.type, 'svg');
+  const htmlPreview = extractPreviewMarkup('```html\n<div><p>Preview</p></div>\n```');
+  assert.equal(htmlPreview.type, 'html');
+  assert.equal(extractPreviewMarkup('plain text'), null);
 });
 
 test('parseSseEventStream decodes split multi-chunk SSE frames accurately', async () => {

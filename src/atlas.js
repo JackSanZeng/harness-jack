@@ -1,10 +1,11 @@
-import { benchmarks, benchmarkTypeFilters, benchmarkScenarioFilters } from './data/benchmarks.js';
+import { benchmarks, benchmarkTypeFilters, benchmarkScenarioFilters, benchmarkScopeLabels } from './data/benchmarks.js';
 import { skills, skillCategories, papers, paperCategories } from './data/ecosystem.js';
 import { modelFamilies, modelCategories } from './data/models.js';
 import { perks, perkCategories, getPerkStatus } from './data/perks.js';
 import { paradigms } from './data/paradigms.js';
 import { renderToolLogo } from './data/logos.js';
 import { getLang, onLangChange, pick, uiText } from './data/i18n.js';
+import { buildQuotaMeters, formatQuotaError, formatQuotaSummary } from './quota-format.js';
 
 function copyTextWithFeedback(button, text) {
   const original = button.textContent;
@@ -58,7 +59,7 @@ function renderBeforeAfterCompare(skill, expanded = false) {
 }
 
 function escapeAttr(text) {
-  return String(text || '')
+  return String(text ?? '')
     .replace(/&/g, '&amp;')
     .replace(/"/g, '&quot;')
     .replace(/</g, '&lt;')
@@ -75,24 +76,38 @@ function formatQuotaPill(item, cred, lang) {
   }
   const q = cred.quota;
   if (q && q.valid === false) {
-    return { cls: 'is-warn', text: isEn ? 'Auth / Quota Warning' : 'Key 校验异常' };
+    return { cls: 'is-warn', text: formatQuotaError(q, lang) };
   }
-  if (q && q.balance !== undefined && q.balance !== null) {
-    return { cls: 'is-live', text: `${isEn ? 'Bal' : '余额'} ${escapeAttr(q.balance)} ${escapeAttr(q.currency || '')}`.trim() };
-  }
-  if (q && q.remainingTokens !== undefined && q.remainingTokens !== null) {
-    return { cls: 'is-live', text: `${isEn ? 'Left' : '余'} ${escapeAttr(Number(q.remainingTokens).toLocaleString())} tok` };
-  }
-  const used = (cred.usageLedger?.promptTokens || 0) + (cred.usageLedger?.completionTokens || 0);
   if (q?.valid) {
-    return {
-      cls: 'is-live',
-      text: used > 0
-        ? (isEn ? `Verified · ${used.toLocaleString()} tok` : `已验证 · 用 ${used.toLocaleString()} tok`)
-        : (isEn ? `Verified${q.modelCount ? ` (${escapeAttr(q.modelCount)} models)` : ''}` : `已验可用${q.modelCount ? ` (${escapeAttr(q.modelCount)} 模型)` : ''}`),
-    };
+    const hasMeters = buildQuotaMeters(q, lang).length > 0;
+    return { cls: 'is-live', text: hasMeters ? (isEn ? 'Synced' : '已同步') : formatQuotaSummary(q, lang) };
   }
   return { cls: 'is-live', text: isEn ? 'Key Saved Locally' : '已存本地 Key' };
+}
+
+function renderQuotaMeters(quota, lang) {
+  const meters = buildQuotaMeters(quota, lang);
+  if (meters.length === 0) return '';
+  return `<div class="quota-meter-list">${meters.map((meter) => {
+    const tone = meter.limited ? 'is-danger' : (meter.percent !== null && meter.percent >= 80 ? 'is-warn' : '');
+    const width = meter.unlimited ? 100 : Math.max(0, Math.min(100, meter.percent || 0));
+    const value = meter.unlimited ? '∞' : (meter.percent === null ? '—' : `${Math.round(meter.percent)}%`);
+    return `<div class="quota-meter-row ${tone}">
+      <span class="quota-meter-label">${escapeAttr(meter.label)}</span>
+      <span class="quota-meter-track" role="progressbar" aria-label="${escapeAttr(meter.label)}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${meter.unlimited ? 100 : Math.round(width)}"><i style="width:${width}%"></i></span>
+      <span class="quota-meter-value">${value}</span>
+    </div>`;
+  }).join('')}</div>`;
+}
+
+function renderQuotaDetails(cred, lang) {
+  const q = cred?.quota;
+  if (!q?.valid) return '';
+  const meters = renderQuotaMeters(q, lang);
+  const balance = q.balance !== null && q.balance !== undefined
+    ? `<span class="quota-balance-line">${lang === 'en' ? 'Balance' : '余额'} ${escapeAttr(q.balance)} ${escapeAttr(q.currency || '')}</span>`
+    : '';
+  return meters || balance ? `<div class="model-quota-details">${meters}${balance}</div>` : '';
 }
 
 export function createAtlasModules({
@@ -212,6 +227,8 @@ export function createAtlasModules({
 
     const list = modelFamilies.filter((m) => {
       if (modelCat === 'all') return true;
+      if (modelCat === 'proxy') return m.accessType === 'proxy';
+      if (modelCat === 'direct') return m.accessType === 'direct';
       if (modelCat === 'open') return m.openWeight;
       return m.region === modelCat;
     });
@@ -219,8 +236,6 @@ export function createAtlasModules({
 
     document.querySelector('#models-grid').innerHTML = list.map((item) => {
       const name = pick(item.name, item.nameEn);
-      const tagline = pick(item.tagline, item.taglineEn);
-      const weightTag = item.openWeight ? t.modelOpenWeight : t.modelClosedWeight;
       const logoKey = modelLogoMap[item.id] || item.logoId;
       const cred = item.providerId && vault ? vault.getCredential(item.providerId) : null;
       const pill = formatQuotaPill(item, cred, lang);
@@ -229,23 +244,22 @@ export function createAtlasModules({
           <div class="tool-card-top">
             <span class="tool-mark tool-logo-box" aria-hidden="true">${renderToolLogo(logoKey, item.vendor.slice(0, 2))}</span>
             <span class="tool-top-right">
-              <span class="tool-chip ${item.openWeight ? 'tool-chip-oss' : ''}">${weightTag}</span>
+              <span class="tool-chip ${item.accessType === 'proxy' ? 'tool-chip-oss' : ''}">${item.accessType === 'proxy' ? (lang === 'en' ? 'PROXY' : '模型代理') : (lang === 'en' ? 'DIRECT' : '厂商直连')}</span>
               <span class="tool-chip">CTX ${item.context}</span>
             </span>
           </div>
           <div class="model-card-head">
             <p class="model-vendor">${item.vendor}</p>
             <h3>${name}</h3>
-            <p class="model-tagline">${tagline}</p>
           </div>
           <div class="model-quota-row">
-            <span class="model-quota-pill ${pill.cls}">${pill.text}</span>
+            <span class="model-quota-pill ${pill.cls}">${escapeAttr(pill.text)}</span>
+            ${renderQuotaDetails(cred, lang)}
           </div>
           <div class="model-chip-list">
-            ${item.lineup.map((m) => `<span class="model-support-chip">${m}</span>`).join('')}
+            ${item.lineup.slice(0, 3).map((m) => `<span class="model-support-chip">${m}</span>`).join('')}
           </div>
           <div class="model-card-footer">
-            <span class="model-fit-line">${item.bestHarness}</span>
             <div class="model-card-actions">
               ${item.authMode !== 'simulation_only'
                 ? `<button type="button" class="mini-action-btn" data-connect-model="${item.id}">${t.vaultConnectBtn}</button>`
@@ -296,7 +310,7 @@ export function createAtlasModules({
 
     const sourceList = perksSyncState.perks || perks;
     const list = sourceList.filter((p) => perkCat === 'all' || p.category === perkCat);
-    document.querySelector('#perks-count').textContent = `${String(list.length).padStart(2, '0')} VERIFIED OFFERS`;
+    document.querySelector('#perks-count').textContent = `${String(list.length).padStart(2, '0')} 个活动`;
 
     document.querySelector('#perks-grid').innerHTML = list.map((perk) => {
       const status = perk.serverStatus || getPerkStatus(perk);
@@ -342,9 +356,9 @@ export function createAtlasModules({
             <p>${evidence}</p>
           </div>
           <div class="eco-card-footer">
-            <a class="mini-action-btn" href="${perk.sourceUrl}" target="_blank" rel="noopener noreferrer">${t.perkSourceBtn} ↗</a>
+            <a class="mini-action-btn" href="${perk.sourceUrl}" target="_blank" rel="noopener noreferrer">${t.perkSourceBtn}</a>
             <button type="button" class="bench-detail-trigger" data-open-perk="${perk.id}">
-              <span>${lang === 'en' ? 'Details' : '领取详情'}</span><i aria-hidden="true">→</i>
+              <span>${lang === 'en' ? 'Details' : '领取详情'}</span>
             </button>
           </div>
         </article>
@@ -400,11 +414,11 @@ export function createAtlasModules({
             </div>
             <p class="bench-official-method">${evalMethod}</p>
             <div class="bench-card-actions">
-              <a class="mini-action-btn" href="${item.officialUrl}" target="_blank" rel="noopener noreferrer">${t.benchOfficialBtn} ↗</a>
+              <a class="mini-action-btn" href="${item.officialUrl}" target="_blank" rel="noopener noreferrer">${t.benchOfficialBtn}</a>
               <div class="bench-right-actions">
-                <button type="button" class="paradigm-jump-chip" data-jump-paradigm="${item.paradigmId}" title="${t.jumpParadigm}">${pLabel} ↗</button>
+                <button type="button" class="paradigm-jump-chip" data-jump-paradigm="${item.paradigmId}" title="${t.jumpParadigm}">${pLabel}</button>
                 <button type="button" class="bench-detail-trigger" data-open-bench="${item.id}">
-                  <span>${lang === 'en' ? 'Protocol' : '细则'}</span><i aria-hidden="true">→</i>
+                  <span>${lang === 'en' ? 'Protocol' : '细则'}</span>
                 </button>
               </div>
             </div>
@@ -417,6 +431,7 @@ export function createAtlasModules({
         <article class="bench-card is-casual" style="--tool-color: ${item.color}" data-bench-id="${item.id}">
           <div class="bench-card-head">
             <span class="bench-type-tag is-casual">${t.benchTypeCasual} · ${item.code}</span>
+            <span class="bench-scope-pill is-${item.testScope}">${benchmarkScopeLabels[lang][item.testScope] || ''}</span>
             <span class="bench-scenario-pill">${scenarioLabel}</span>
           </div>
           <h3 class="bench-card-title">${title}</h3>
@@ -424,8 +439,8 @@ export function createAtlasModules({
           <div class="bench-card-actions">
             <button type="button" class="mini-action-btn" data-copy-prompt="${item.id}">${t.copyBtn}</button>
             <div class="bench-right-actions">
-              <button type="button" class="paradigm-jump-chip" data-jump-paradigm="${item.paradigmId}" title="${t.jumpParadigm}">${pLabel} ↗</button>
-              <button type="button" class="bench-detail-trigger" data-open-bench="${item.id}"><i aria-hidden="true">→</i></button>
+              <button type="button" class="paradigm-jump-chip" data-jump-paradigm="${item.paradigmId}" title="${t.jumpParadigm}">${pLabel}</button>
+              <button type="button" class="bench-detail-trigger" data-open-bench="${item.id}">${lang === 'en' ? 'Details' : '详情'}</button>
             </div>
           </div>
         </article>
@@ -467,8 +482,8 @@ export function createAtlasModules({
           <div class="eco-card-footer">
             <button type="button" class="mini-action-btn" data-copy-skill="${skill.id}">${t.copyInstallBtn}</button>
             <div class="eco-footer-links">
-              <a href="${skill.url}" target="_blank" rel="noopener noreferrer" class="eco-ext-link">GitHub ↗</a>
-              <button type="button" class="bench-detail-trigger" data-open-skill="${skill.id}"><i aria-hidden="true">→</i></button>
+              <a href="${skill.url}" target="_blank" rel="noopener noreferrer" class="eco-ext-link">GitHub</a>
+              <button type="button" class="bench-detail-trigger" data-open-skill="${skill.id}">${lang === 'en' ? 'Details' : '详情'}</button>
             </div>
           </div>
         </article>
@@ -500,7 +515,7 @@ export function createAtlasModules({
         <article class="paper-card" style="--tool-color: ${paper.color}" data-paper-id="${paper.id}">
           <div class="paper-meta-top">
             <span class="paper-venue">${paper.year} · ${paper.venue}</span>
-            ${pName ? `<button type="button" class="paradigm-jump-chip" data-jump-paradigm="${paper.paradigmId}">${pName} ↗</button>` : ''}
+            ${pName ? `<button type="button" class="paradigm-jump-chip" data-jump-paradigm="${paper.paradigmId}">${pName}</button>` : ''}
           </div>
           <h3 class="paper-title">${paper.title}</h3>
           <p class="paper-authors">${paper.authors}</p>
@@ -513,7 +528,7 @@ export function createAtlasModules({
             <button type="button" class="mini-action-btn is-sim" data-read-paper="${paper.id}">
               ${t.readPaperBtn}
             </button>
-            <a class="eco-ext-link" href="${paper.url}" target="_blank" rel="noopener noreferrer">${paper.arxivId ? `arXiv:${paper.arxivId} ↗` : 'Origin ↗'}</a>
+            <a class="eco-ext-link" href="${paper.url}" target="_blank" rel="noopener noreferrer">${paper.arxivId ? `arXiv:${paper.arxivId}` : 'Origin'}</a>
           </div>
         </article>
       `;
@@ -525,27 +540,28 @@ export function createAtlasModules({
     const isEn = lang === 'en';
     const q = cred.quota || {};
     const ledger = cred.usageLedger || {};
+    const meters = q.valid ? renderQuotaMeters(q, lang) : '';
     const lines = [];
-    if (q.balance !== undefined && q.balance !== null) {
-      lines.push(`${isEn ? 'Balance' : '官方余额'}: <strong>${escapeAttr(q.balance)} ${escapeAttr(q.currency || '')}</strong>`);
-    }
-    if (q.remainingTokens !== undefined && q.remainingTokens !== null) {
-      lines.push(`${isEn ? 'Remaining Tokens' : '剩余 Token 包'}: <strong>${escapeAttr(Number(q.remainingTokens).toLocaleString())}</strong> / ${escapeAttr(Number(q.totalTokens || 0).toLocaleString())}`);
-    }
-    if (q.modelCount) {
-      lines.push(`${isEn ? 'Verified Models' : '可用模型数'}: <strong>${escapeAttr(q.modelCount)}</strong>`);
-    }
-    if (q.note) {
-      lines.push(`${isEn ? 'Status' : '接口状态'}: <code>${escapeAttr(q.note)}</code>`);
+    if (q.valid === false) {
+      lines.push(formatQuotaError(q, lang));
+    } else if (q.valid) {
+      if (q.balance !== null && q.balance !== undefined) {
+        lines.push(`${isEn ? 'Balance' : '余额'} ${q.balance} ${q.currency || ''}`.trim());
+      } else if (!meters && q.modelCount !== null && q.modelCount !== undefined) {
+        lines.push(`${isEn ? 'Connected' : '已连接'} · ${q.modelCount} ${isEn ? 'models' : '模型'}`);
+      }
+      if (q.videoQuota?.api === false) lines.push(isEn ? 'Video · Console only' : '视频 · 控制台可查');
     }
     const totalTok = (ledger.promptTokens || 0) + (ledger.completionTokens || 0);
     if (ledger.requests || totalTok) {
-      lines.push(`${isEn ? 'Session Usage' : '本机计费统计'}: ${escapeAttr(ledger.requests || 0)} req · ${escapeAttr(totalTok.toLocaleString())} tok`);
+      lines.push(`${isEn ? 'Local usage' : '本机用量'} ${ledger.requests || 0} req · ${totalTok.toLocaleString()} tok`);
     }
-    if (q.rateLimit?.remainingTokens !== null && q.rateLimit?.remainingTokens !== undefined) {
-      lines.push(`RateLimit Remaining: <code>${escapeAttr(q.rateLimit.remainingTokens)}</code> tok`);
-    }
-    return lines.length > 0 ? `<div class="vault-drawer-status">${lines.join('<br />')}</div>` : '';
+    const consoleLink = q.consoleUrl
+      ? `<a class="mini-action-btn" href="${escapeAttr(q.consoleUrl)}" target="_blank" rel="noopener noreferrer">${isEn ? 'Open Console' : '打开控制台'}</a>`
+      : '';
+    return meters || lines.length > 0 || consoleLink
+      ? `<div class="vault-drawer-status">${meters}${lines.map((line) => `<div>${escapeAttr(line)}</div>`).join('')}${consoleLink}</div>`
+      : '';
   }
 
   function openModelDrawer(id) {
@@ -563,12 +579,12 @@ export function createAtlasModules({
     if (item.authMode === 'simulation_only') {
       connectBlock = `
         <div class="vault-connect-box">
-          <p class="section-label">API KEY & LIVE TESTBENCH</p>
+          <p class="section-label">离线测试</p>
           <p class="vault-sim-note">${isEn
             ? 'This family currently runs in zero-cost offline simulation mode (no external key required).'
             : '该模型家族当前采用零消耗离线推演模式（无需填写密钥，可直接进入「对话」工作台试跑模拟链路）。'}</p>
           <div class="vault-btn-row">
-            <button type="button" class="tool-official" data-chat-model="${item.id}">${t.vaultOpenChatBtn}<span aria-hidden="true">→</span></button>
+            <button type="button" class="tool-official" data-chat-model="${item.id}">${t.vaultOpenChatBtn}</button>
           </div>
         </div>
       `;
@@ -578,7 +594,7 @@ export function createAtlasModules({
           <span>${t.vaultRegionLabel}</span>
           <select id="vault-region-select" class="vault-input">
             ${Object.entries(item.regions).map(([rk, rv]) => `
-              <option value="${rk}" ${(cred?.region || 'cn') === rk ? 'selected' : ''}>${rv}</option>
+              <option value="${rk}" ${(cred?.region || item.defaultRegion || 'cn') === rk ? 'selected' : ''}>${rv}</option>
             `).join('')}
           </select>
         </label>
@@ -590,7 +606,7 @@ export function createAtlasModules({
       connectBlock = `
         <div class="vault-connect-box">
           <div class="vault-connect-head">
-            <p class="section-label">PERSONAL BYOK VAULT</p>
+            <p class="section-label">个人 Key</p>
             <div class="vault-head-links">
               ${oauthBtn}
               <a class="mini-action-btn" href="${item.keyUrl || item.url}" target="_blank" rel="noopener noreferrer">${t.vaultDirectGetKey}</a>
@@ -622,24 +638,15 @@ export function createAtlasModules({
       <div class="tool-detail-mark tool-logo-box" style="--tool-color: ${item.color}" aria-hidden="true">${renderToolLogo(logoKey, item.vendor.slice(0, 2))}</div>
       <p class="detail-code" style="--active-color: ${item.color}">${item.vendor.toUpperCase()} · CTX ${item.context}</p>
       <h2 id="tool-detail-title">${pick(item.name, item.nameEn)}</h2>
-      <p class="tool-detail-tagline">${pick(item.tagline, item.taglineEn)}</p>
       ${connectBlock}
-      <div class="tool-models-section" style="margin-top: 24px">
+      <div class="tool-models-section" style="margin-top: 20px">
         <p class="section-label">${t.modelLineupLabel}</p>
         <div class="model-chip-list">
-          ${item.lineup.map((m) => `<span class="model-support-chip">${m}</span>`).join('')}
+          ${item.lineup.slice(0, 5).map((m) => `<span class="model-support-chip">${m}</span>`).join('')}
         </div>
       </div>
-      <div class="tool-scenario">
-        <p class="section-label">${t.modelStrengthsLabel}</p>
-        <p>${pick(item.strengths, item.strengthsEn)}</p>
-      </div>
-      <div class="tool-scenario">
-        <p class="section-label">${t.modelFitLabel}</p>
-        <p>${item.bestHarness}</p>
-      </div>
       <div class="tool-links-row">
-        <a class="tool-official" href="${item.url}" target="_blank" rel="noopener noreferrer">${t.visitPlayground}<span aria-hidden="true">↗</span></a>
+        <a class="tool-official" href="${item.url}" target="_blank" rel="noopener noreferrer">${t.visitPlayground}</a>
       </div>
     `;
     modal.hidden = false;
@@ -694,7 +701,7 @@ export function createAtlasModules({
         <p>${pick(perk.howToClaim, perk.howToClaimEn)}</p>
       </div>
       <div class="tool-links-row">
-        <a class="tool-official" href="${perk.sourceUrl}" target="_blank" rel="noopener noreferrer">${pick(perk.sourceLabel, perk.sourceLabelEn)}<span aria-hidden="true">↗</span></a>
+        <a class="tool-official" href="${perk.sourceUrl}" target="_blank" rel="noopener noreferrer">${pick(perk.sourceLabel, perk.sourceLabelEn)}</a>
       </div>
     `;
     modal.hidden = false;
@@ -733,8 +740,8 @@ export function createAtlasModules({
           <p>${pitfall}</p>
         </div>
         <div class="tool-links-row">
-          <a class="tool-official" href="${item.officialUrl}" target="_blank" rel="noopener noreferrer">${t.benchOfficialBtn}<span aria-hidden="true">↗</span></a>
-          <button type="button" class="tool-official tool-official-secondary" data-jump-paradigm="${item.paradigmId}">${t.jumpParadigm} (${pLabel})<span aria-hidden="true">→</span></button>
+          <a class="tool-official" href="${item.officialUrl}" target="_blank" rel="noopener noreferrer">${t.benchOfficialBtn}</a>
+          <button type="button" class="tool-official tool-official-secondary" data-jump-paradigm="${item.paradigmId}">${t.jumpParadigm} (${pLabel})</button>
         </div>
       `;
     } else {
@@ -756,7 +763,7 @@ export function createAtlasModules({
           <p>${pitfall}</p>
         </div>
         <div class="tool-links-row">
-          <button type="button" class="tool-official" data-jump-paradigm="${item.paradigmId}">${t.jumpParadigm} (${pLabel})<span aria-hidden="true">→</span></button>
+          <button type="button" class="tool-official" data-jump-paradigm="${item.paradigmId}">${t.jumpParadigm} (${pLabel})</button>
         </div>
       `;
     }
@@ -791,7 +798,7 @@ export function createAtlasModules({
         ${renderBeforeAfterCompare(skill, true)}
       </div>
       <div class="tool-links-row">
-        <a class="tool-official" href="${skill.url}" target="_blank" rel="noopener noreferrer">${t.visitRepo} (${skill.repo})<span aria-hidden="true">↗</span></a>
+        <a class="tool-official" href="${skill.url}" target="_blank" rel="noopener noreferrer">${t.visitRepo} (${skill.repo})</a>
       </div>
     `;
     modal.hidden = false;

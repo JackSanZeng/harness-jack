@@ -1,7 +1,8 @@
 import { modelFamilies } from './data/models.js';
-import { benchmarks } from './data/benchmarks.js';
+import { getModelParamProfile, normalizeModelParams } from './data/model-params.js';
+import { benchmarks, benchmarkScopeLabels } from './data/benchmarks.js';
 import { getLang, onLangChange, pick, uiText } from './data/i18n.js';
-import { runLiveChatStream, runSimulatedStream, sanitizeSvgMarkup } from './chat-engine.js';
+import { runLiveChatStream, runSimulatedStream, extractPreviewMarkup } from './chat-engine.js';
 
 function escapeHtml(text) {
   return String(text || '')
@@ -15,35 +16,26 @@ function estimateTokens(text) {
   return Math.max(1, Math.ceil(String(text || '').length * 0.45));
 }
 
-function buildSandboxSvgSrcdoc(svgMarkup) {
-  const htmlDoc = `<!doctype html><html><body style="margin:0;padding:8px;display:flex;justify-content:center;align-items:center;background:transparent;overflow:hidden;">${svgMarkup}</body></html>`;
+function buildSandboxPreviewSrcdoc(markup, type) {
+  const csp = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: https:; style-src 'unsafe-inline'; font-src data:; media-src data:;">`;
+  const bodyStyle = type === 'svg'
+    ? 'margin:0;padding:8px;display:flex;justify-content:center;align-items:center;background:transparent;overflow:hidden;'
+    : 'margin:0;padding:12px;background:transparent;overflow:auto;';
+  const htmlDoc = `<!doctype html><html><head>${csp}<style>body{${bodyStyle}}</style></head><body>${markup}</body></html>`;
   return escapeHtml(htmlDoc);
 }
 
 function buildModelOptions() {
-  const opts = [
-    {
-      key: 'openrouter',
-      providerId: 'openrouter',
-      familyId: 'openrouter',
-      label: 'OpenRouter (Multi-Model)',
-      labelEn: 'OpenRouter (Multi-Model)',
-      defaultModel: 'anthropic/claude-sonnet-4',
-      supportsLive: true,
-    },
-  ];
-  for (const m of modelFamilies) {
-    opts.push({
-      key: m.id,
-      providerId: m.providerId,
-      familyId: m.id,
-      label: m.name,
-      labelEn: m.nameEn,
-      defaultModel: (m.apiModels && m.apiModels[0]) || m.lineup[0],
-      supportsLive: m.authMode !== 'simulation_only',
-    });
-  }
-  return opts;
+  return modelFamilies.map((m) => ({
+    key: m.id,
+    providerId: m.providerId,
+    familyId: m.id,
+    label: m.name,
+    labelEn: m.nameEn,
+    defaultModel: (m.apiModels && m.apiModels[0]) || m.lineup[0],
+    supportsLive: m.authMode !== 'simulation_only',
+    paramProfile: getModelParamProfile(m.id),
+  }));
 }
 
 function formatMessageText(text) {
@@ -57,13 +49,21 @@ export function createChatWorkbench({ vault, onOpenConnectModal, onNavigateModel
   }
 
   const options = buildModelOptions();
-  const sampleBenchmarks = benchmarks.filter((b) => b.kind === 'casual').slice(0, 5);
+  const casualBenchmarks = benchmarks.filter((b) => b.kind === 'casual');
+  const sampleGroups = [
+    { scope: 'model', items: casualBenchmarks.filter((b) => b.testScope === 'model') },
+    { scope: 'harness', items: casualBenchmarks.filter((b) => b.testScope === 'harness') },
+  ];
+
+  function createSlot(key) {
+    const meta = options.find((option) => option.key === key) || options[0];
+    return { key: meta.key, customModel: '', ...normalizeModelParams(meta.paramProfile) };
+  }
 
   let mode = 'single'; // 'single' | 'compare' | 'sim'
-  let slotA = { key: 'claude-fable', customModel: '' };
-  let slotB = { key: 'deepseek-v4', customModel: '' };
+  let slotA = createSlot('claude-fable');
+  let slotB = createSlot('deepseek-v4');
   let systemPrompt = '';
-  let temperature = 0.7;
   let threads = { A: [], B: [] };
   let isStreaming = false;
   let activeControllers = [];
@@ -84,7 +84,8 @@ export function createChatWorkbench({ vault, onOpenConnectModal, onNavigateModel
     const credCustom = meta.key === 'openrouter' || meta.familyId !== 'grok-4' ? cred?.customModel : '';
     const chosenModel = (slot.customModel || credCustom || meta.defaultModel || '').trim();
     const hasKey = Boolean(cred?.apiKey) && meta.supportsLive;
-    return { meta, cred, chosenModel, hasKey };
+    const params = normalizeModelParams(meta.paramProfile, slot);
+    return { meta, cred, chosenModel, hasKey, params };
   }
 
   function renderTelemetry(msg) {
@@ -126,7 +127,8 @@ export function createChatWorkbench({ vault, onOpenConnectModal, onNavigateModel
       `
       : list.map((msg, idx) => {
         const isAssistant = msg.role === 'assistant';
-        const svgMarkup = isAssistant && !msg.error ? sanitizeSvgMarkup(msg.content) : null;
+        const preview = isAssistant && !msg.error ? extractPreviewMarkup(msg.content) : null;
+        const showPreview = msg.showPreview !== false;
         return `
           <div class="chat-msg is-${msg.role} ${msg.error ? 'is-error' : ''}" data-msg-index="${idx}">
             <div class="chat-msg-head">
@@ -134,14 +136,15 @@ export function createChatWorkbench({ vault, onOpenConnectModal, onNavigateModel
               ${msg.streaming ? `<span class="trace-live-dot"></span>` : ''}
             </div>
             <div class="chat-msg-body">${formatMessageText(msg.content || (msg.streaming ? '…' : ''))}</div>
-            ${svgMarkup ? `
-              <div class="chat-svg-block">
-                <div class="chat-svg-bar">
-                  <button type="button" class="mini-action-btn is-sim" data-toggle-svg="${paneId}:${idx}">
-                    ${msg.showSvg ? t.chatSvgHideBtn : t.chatSvgPreviewBtn}
+            ${preview ? `
+              <div class="chat-preview-block" data-preview-type="${preview.type}">
+                <div class="chat-preview-bar">
+                  <span>${preview.type === 'svg' ? 'SVG' : 'HTML'}${msg.streaming ? ' · LIVE' : ''}</span>
+                  <button type="button" class="mini-action-btn is-sim" data-toggle-preview="${paneId}:${idx}">
+                    ${showPreview ? (isEn ? 'Hide Preview' : '隐藏预览') : (isEn ? 'Live Preview' : '实时预览')}
                   </button>
                 </div>
-                ${msg.showSvg ? `<div class="chat-svg-canvas"><iframe class="chat-svg-frame" sandbox="" referrerpolicy="no-referrer" srcdoc="${buildSandboxSvgSrcdoc(svgMarkup)}" title="SVG Preview"></iframe></div>` : ''}
+                ${showPreview ? `<div class="chat-preview-canvas"><iframe class="chat-preview-frame" sandbox="" referrerpolicy="no-referrer" srcdoc="${buildSandboxPreviewSrcdoc(preview.markup, preview.type)}" title="${preview.type === 'svg' ? 'SVG' : 'HTML'} Preview"></iframe></div>` : ''}
               </div>
             ` : ''}
             ${isAssistant ? renderTelemetry(msg) : ''}
@@ -178,7 +181,8 @@ export function createChatWorkbench({ vault, onOpenConnectModal, onNavigateModel
       const has = Boolean(opt.providerId && vault.getCredential(opt.providerId)?.apiKey);
       return has ? '✓' : '○';
     };
-    const { meta, chosenModel } = resolveSlotConfig(slot);
+    const { meta, chosenModel, params } = resolveSlotConfig(slot);
+    const profile = meta.paramProfile;
     return `
       <div class="chat-slot-group">
         <label class="chat-field-label">${paneId === 'A' ? (mode === 'compare' ? 'Model A' : (isEn ? 'Target Model' : '测试模型')) : 'Model B'}</label>
@@ -190,6 +194,17 @@ export function createChatWorkbench({ vault, onOpenConnectModal, onNavigateModel
           `).join('')}
         </select>
         <input type="text" class="chat-input" data-slot-model="${paneId}" value="${escapeHtml(slot.customModel)}" placeholder="${escapeHtml(meta.defaultModel || chosenModel)}" aria-label="Custom Model ID" />
+        <div class="chat-param-grid">
+          <label class="chat-param-field">
+            <span>Temp</span>
+            <input type="range" min="${profile.minTemperature}" max="${profile.maxTemperature}" step="0.1" value="${params.temperature}" data-slot-temp="${paneId}" ${profile.supportsTemperature === false ? 'disabled' : ''} />
+            <output data-slot-temp-out="${paneId}">${params.temperature}</output>
+          </label>
+          <label class="chat-param-field">
+            <span>Max tok</span>
+            <input type="number" min="1" max="${profile.maxTokenLimit}" step="1" value="${params.maxTokens}" data-slot-max="${paneId}" />
+          </label>
+        </div>
       </div>
     `;
   }
@@ -224,23 +239,23 @@ export function createChatWorkbench({ vault, onOpenConnectModal, onNavigateModel
 
           <div class="chat-side-block">
             <p class="section-label">${t.chatSampleLabel}</p>
-            <div class="chat-samples-list">
-              ${sampleBenchmarks.map((b) => `
-                <button type="button" class="chat-sample-btn" data-chat-sample="${b.id}">
-                  ${pick(b.title, b.titleEn)}
-                </button>
-              `).join('')}
-            </div>
+            ${sampleGroups.map((group) => group.items.length > 0 ? `
+              <div class="chat-sample-group">
+                <p class="chat-sample-kind">${benchmarkScopeLabels[lang][group.scope]}</p>
+                <div class="chat-samples-list">
+                  ${group.items.map((b) => `
+                    <button type="button" class="chat-sample-btn" data-chat-sample="${b.id}">
+                      ${pick(b.title, b.titleEn)}
+                    </button>
+                  `).join('')}
+                </div>
+              </div>
+            ` : '').join('')}
           </div>
 
           <div class="chat-side-block">
             <label class="chat-field-label">${isEn ? 'System Prompt (Optional)' : 'System Prompt (可选)'}</label>
             <textarea id="chat-system-input" class="chat-textarea" rows="2" placeholder="${isEn ? 'e.g. Concise senior architect...' : '例如：你是严谨的架构师，直接给要点...'}">${escapeHtml(systemPrompt)}</textarea>
-            <div class="chat-temp-row">
-              <span>Temp</span>
-              <input id="chat-temp-input" type="range" min="0" max="1.4" step="0.1" value="${temperature}" />
-              <output id="chat-temp-out">${temperature}</output>
-            </div>
           </div>
 
           <div class="chat-side-actions">
@@ -289,18 +304,32 @@ export function createChatWorkbench({ vault, onOpenConnectModal, onNavigateModel
 
   function patchStreamingDelta(paneId, msgIndex, msgObj) {
     const paneEl = host.querySelector(`[data-pane="${paneId}"]`);
-    const bodyEl = paneEl?.querySelector(`[data-msg-index="${msgIndex}"] .chat-msg-body`);
+    const msgEl = paneEl?.querySelector(`[data-msg-index="${msgIndex}"]`);
+    const bodyEl = msgEl?.querySelector('.chat-msg-body');
     if (!bodyEl) {
       updatePaneDom(paneId);
       return;
     }
     bodyEl.innerHTML = formatMessageText(msgObj.content || '…');
+    const preview = extractPreviewMarkup(msgObj.content);
+    const block = msgEl.querySelector('.chat-preview-block');
+    if (!preview) {
+      block?.remove();
+    } else if (!block || block.dataset.previewType !== preview.type) {
+      updatePaneDom(paneId);
+      return;
+    } else {
+      const frame = block.querySelector('.chat-preview-frame');
+      if (frame) frame.srcdoc = buildSandboxPreviewSrcdoc(preview.markup, preview.type);
+      const label = block.querySelector('.chat-preview-bar > span');
+      if (label) label.textContent = `${preview.type === 'svg' ? 'SVG' : 'HTML'} · LIVE`;
+    }
     const box = paneEl.querySelector(`#chat-messages-${paneId}`);
     if (box) box.scrollTop = box.scrollHeight;
   }
 
   async function runSinglePane(paneId, slot, promptText, controller, epoch) {
-    const { meta, cred, chosenModel, hasKey } = resolveSlotConfig(slot);
+    const { meta, cred, chosenModel, hasKey, params } = resolveSlotConfig(slot);
     const useLive = mode !== 'sim' && hasKey;
 
     const priorHistory = threads[paneId]
@@ -320,7 +349,7 @@ export function createChatWorkbench({ vault, onOpenConnectModal, onNavigateModel
       modelLabel: `${pick(meta.label, meta.labelEn)} · ${chosenModel}`,
       content: '',
       streaming: true,
-      showSvg: false,
+      showPreview: true,
       error: false,
       telemetry: null,
     };
@@ -392,7 +421,8 @@ export function createChatWorkbench({ vault, onOpenConnectModal, onNavigateModel
       apiKey: cred.apiKey,
       model: chosenModel,
       messages: historyMessages,
-      temperature,
+      temperature: params.temperature,
+      maxTokens: params.maxTokens,
       signal: controller.signal,
       onDelta: (chunk) => {
         if (epoch !== runEpoch) return;
@@ -474,12 +504,12 @@ export function createChatWorkbench({ vault, onOpenConnectModal, onNavigateModel
       return;
     }
 
-    const toggleSvgBtn = event.target.closest('[data-toggle-svg]');
-    if (toggleSvgBtn) {
-      const [paneId, idxStr] = toggleSvgBtn.dataset.toggleSvg.split(':');
+    const togglePreviewBtn = event.target.closest('[data-toggle-preview]');
+    if (togglePreviewBtn) {
+      const [paneId, idxStr] = togglePreviewBtn.dataset.togglePreview.split(':');
       const msg = threads[paneId]?.[Number(idxStr)];
       if (msg) {
-        msg.showSvg = !msg.showSvg;
+        msg.showPreview = msg.showPreview === false;
         updatePaneDom(paneId);
       }
       return;
@@ -510,8 +540,8 @@ export function createChatWorkbench({ vault, onOpenConnectModal, onNavigateModel
     if (selectEl) {
       abortActiveStreams();
       const pane = selectEl.dataset.slotSelect;
-      if (pane === 'A') slotA = { key: selectEl.value, customModel: '' };
-      else slotB = { key: selectEl.value, customModel: '' };
+      if (pane === 'A') slotA = createSlot(selectEl.value);
+      else slotB = createSlot(selectEl.value);
       render();
     }
   });
@@ -528,10 +558,24 @@ export function createChatWorkbench({ vault, onOpenConnectModal, onNavigateModel
       systemPrompt = event.target.value;
       return;
     }
-    if (event.target.id === 'chat-temp-input') {
-      temperature = Number(event.target.value);
-      const out = host.querySelector('#chat-temp-out');
-      if (out) out.textContent = String(temperature);
+    const tempInput = event.target.closest('[data-slot-temp]');
+    if (tempInput) {
+      const pane = tempInput.dataset.slotTemp;
+      const slot = pane === 'A' ? slotA : slotB;
+      const meta = options.find((option) => option.key === slot.key) || options[0];
+      const params = normalizeModelParams(meta.paramProfile, { ...slot, temperature: Number(tempInput.value) });
+      slot.temperature = params.temperature;
+      const out = host.querySelector(`[data-slot-temp-out="${pane}"]`);
+      if (out) out.textContent = String(params.temperature);
+      return;
+    }
+    const maxInput = event.target.closest('[data-slot-max]');
+    if (maxInput) {
+      const pane = maxInput.dataset.slotMax;
+      const slot = pane === 'A' ? slotA : slotB;
+      const meta = options.find((option) => option.key === slot.key) || options[0];
+      const params = normalizeModelParams(meta.paramProfile, { ...slot, maxTokens: Number(maxInput.value) });
+      slot.maxTokens = params.maxTokens;
     }
   });
 
@@ -556,7 +600,7 @@ export function createChatWorkbench({ vault, onOpenConnectModal, onNavigateModel
       abortActiveStreams();
       if (nextMode) mode = nextMode;
       if (familyId && options.some((o) => o.key === familyId)) {
-        slotA = { key: familyId, customModel: '' };
+        slotA = createSlot(familyId);
       }
       render();
       if (prompt) {

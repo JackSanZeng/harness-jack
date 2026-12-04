@@ -19,6 +19,7 @@ export const PROVIDER_ENDPOINTS = {
     supportsOAuth: true,
     quotaPath: '/credits',
     quotaMode: 'balance',
+    windowQuota: 'api',
     defaultModels: ['anthropic/claude-sonnet-4', 'google/gemini-2.5-flash', 'deepseek/deepseek-r1:free', 'x-ai/grok-4'],
   },
   claude: {
@@ -32,6 +33,7 @@ export const PROVIDER_ENDPOINTS = {
     keyUrl: 'https://console.anthropic.com/settings/keys',
     quotaPath: '/models',
     quotaMode: 'meter',
+    windowQuota: 'console',
     defaultModels: ['claude-sonnet-4-20250514', 'claude-opus-4-20250514', 'claude-3-7-sonnet-20250219'],
   },
   gemini: {
@@ -45,6 +47,8 @@ export const PROVIDER_ENDPOINTS = {
     keyUrl: 'https://aistudio.google.com/apikey',
     quotaPath: '/models',
     quotaMode: 'meter',
+    windowQuota: 'console',
+    videoQuota: { api: false },
     defaultModels: ['gemini-2.5-flash', 'gemini-2.5-pro'],
   },
   openai: {
@@ -58,6 +62,9 @@ export const PROVIDER_ENDPOINTS = {
     keyUrl: 'https://platform.openai.com/api-keys',
     quotaPath: '/models',
     quotaMode: 'meter',
+    windowQuota: 'console',
+    consoleUrl: 'https://platform.openai.com/usage',
+    videoQuota: { api: false },
     defaultModels: ['gpt-4.1', 'o4-mini', 'gpt-4o'],
   },
   deepseek: {
@@ -71,7 +78,9 @@ export const PROVIDER_ENDPOINTS = {
     keyUrl: 'https://platform.deepseek.com/api_keys',
     quotaPath: '/user/balance',
     quotaMode: 'balance',
+    windowQuota: 'balance_only',
     defaultModels: ['deepseek-chat', 'deepseek-reasoner'],
+    consoleUrl: 'https://platform.deepseek.com/usage',
   },
   kimi: {
     id: 'kimi',
@@ -85,6 +94,7 @@ export const PROVIDER_ENDPOINTS = {
     keyUrl: 'https://platform.moonshot.cn/console/api-keys',
     quotaPath: '/users/me/balance',
     quotaMode: 'balance',
+    windowQuota: 'balance_only',
     defaultModels: ['kimi-k2-0905-preview', 'moonshot-v1-auto', 'moonshot-v1-32k'],
   },
   stepfun: {
@@ -98,6 +108,9 @@ export const PROVIDER_ENDPOINTS = {
     keyUrl: 'https://platform.stepfun.com/interface-key',
     quotaPath: '/accounts',
     quotaMode: 'balance',
+    windowQuota: 'balance_only',
+    consoleUrl: 'https://platform.stepfun.com/usage',
+    videoQuota: { api: false },
     defaultModels: ['step-2-16k', 'step-1-8k', 'step-1o-turbo-vision'],
   },
   minimax: {
@@ -112,7 +125,13 @@ export const PROVIDER_ENDPOINTS = {
     keyUrl: 'https://platform.minimaxi.com/user-center/basic-information/interface-key',
     quotaPath: '/token_plan/remains',
     quotaMode: 'token_plan',
+    windowQuota: 'api',
+    videoQuota: { api: false },
     defaultModels: ['MiniMax-Text-01', 'MiniMax-M1'],
+    consoleUrls: {
+      cn: 'https://platform.minimaxi.com/console/usage',
+      intl: 'https://platform.minimax.io/console/usage',
+    },
   },
   glm: {
     id: 'glm',
@@ -126,7 +145,18 @@ export const PROVIDER_ENDPOINTS = {
     keyUrl: 'https://open.bigmodel.cn/usercenter/apikeys',
     quotaPath: '/models',
     quotaMode: 'meter',
+    windowQuota: 'api',
+    consoleUrls: {
+      cn: 'https://open.bigmodel.cn/console',
+      intl: 'https://z.ai/console',
+    },
+    videoQuota: { api: false },
     defaultModels: ['glm-4-plus', 'glm-4-air-250414', 'glm-z1-air'],
+    quotaUrls: {
+      cn: 'https://open.bigmodel.cn/api/monitor/usage/quota/limit',
+      intl: 'https://api.z.ai/api/monitor/usage/quota/limit',
+    },
+    quotaAuth: 'raw',
   },
   qwen: {
     id: 'qwen',
@@ -140,7 +170,35 @@ export const PROVIDER_ENDPOINTS = {
     keyUrl: 'https://bailian.console.aliyun.com/?apiKey=1#/api-key',
     quotaPath: '/models',
     quotaMode: 'meter',
+    windowQuota: 'api',
+    consoleUrl: 'https://bailian.console.aliyun.com/',
+    videoQuota: { api: false },
     defaultModels: ['qwen-plus', 'qwen-max', 'qwen3-235b-a22b'],
+    quotaUrls: {
+      cn: 'https://dashscope.aliyuncs.com/api/v1/account/quota',
+      intl: 'https://dashscope-intl.aliyuncs.com/api/v1/account/quota',
+    },
+  },
+  opencode: {
+    id: 'opencode',
+    label: 'OpenCode',
+    protocol: 'openai-compat',
+    defaultRegion: 'go',
+    regions: {
+      go: 'https://opencode.ai/inference/go/openai/v1',
+      zen: 'https://opencode.ai/inference/openai/v1',
+    },
+    keyUrl: 'https://opencode.ai/console',
+    consoleUrl: 'https://opencode.ai/console/go',
+    quotaMode: 'window',
+    windowQuota: 'api',
+    usageUrls: {
+      go: 'https://opencode.ai/inference/go/v1/usage',
+    },
+    modelsUrls: {
+      zen: 'https://opencode.ai/inference/v1/models',
+    },
+    defaultModels: ['glm-5.3', 'kimi-k3', 'minimax-m3', 'deepseek-v4.1-flash', 'qwen3.8-max'],
   },
 };
 
@@ -208,148 +266,773 @@ function roundNum(value, decimals = 4) {
   return Math.round(value * factor) / factor;
 }
 
-export async function fetchProviderQuota({ providerId, region, apiKey, fetchImpl = fetch }) {
-  if (!apiKey || typeof apiKey !== 'string') {
-    throw new ProviderValidationError('Missing API key', 400);
-  }
-  const resolved = resolveProviderConfig(providerId, region);
-  const { entry, baseUrl, protocol } = resolved;
-  const url = `${baseUrl}${entry.quotaPath}`;
-  const headers = buildAuthHeaders(protocol, apiKey);
+const QUOTA_TIMEOUT_MS = 15_000;
 
-  const response = await fetchImpl(url, {
+function toNumber(value) {
+  if (value === null || value === undefined || value === '') return null;
+  const num = Number(value);
+  return Number.isFinite(num) ? num : null;
+}
+
+function toEpochMs(value) {
+  if (value === null || value === undefined || value === '') return null;
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value)) return null;
+    return value < 1e12 ? Math.round(value * 1000) : Math.round(value);
+  }
+  const parsed = Date.parse(String(value));
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function firstNumber(source, keys) {
+  if (!source || typeof source !== 'object') return null;
+  for (const key of keys) {
+    const num = toNumber(source[key]);
+    if (num !== null) return num;
+  }
+  return null;
+}
+
+function firstValue(source, keys) {
+  if (!source || typeof source !== 'object') return null;
+  for (const key of keys) {
+    const val = source[key];
+    if (val !== undefined && val !== null && val !== '') return val;
+  }
+  return null;
+}
+
+function classifyWindow(resetsAt) {
+  const ms = toEpochMs(resetsAt);
+  if (ms === null) return 'limit';
+  const delta = ms - Date.now();
+  if (delta <= 6.5 * 60 * 60 * 1000) return 'rolling';
+  if (delta <= 8 * 24 * 60 * 60 * 1000) return 'weekly';
+  return 'monthly';
+}
+
+function buildWindow(opts) {
+  const total = opts.total === undefined ? null : opts.total;
+  const used = opts.used === undefined ? null : opts.used;
+  const remaining = opts.remaining === undefined ? null : opts.remaining;
+  let pct = toNumber(opts.percent);
+  if (pct === null && total !== null && total > 0 && used !== null) {
+    pct = (used / total) * 100;
+  }
+  return {
+    kind: opts.kind,
+    total: total === null ? null : roundNum(total),
+    used: used === null ? null : roundNum(used),
+    remaining: remaining === null ? null : roundNum(remaining),
+    percent: pct === null ? null : Math.max(0, Math.min(100, Math.round(pct * 10) / 10)),
+    resetsAt: toEpochMs(opts.resetsAt),
+    unlimited: Boolean(opts.unlimited),
+    unit: opts.unit || 'token',
+    status: opts.status || null,
+    resetInterval: opts.resetInterval || null,
+  };
+}
+
+function quotaSignal() {
+  return AbortSignal.timeout?.(QUOTA_TIMEOUT_MS);
+}
+
+async function readJsonResponse(response) {
+  let rawText = '';
+  try {
+    rawText = await response.text();
+  } catch {
+    rawText = '';
+  }
+  let payload = null;
+  if (rawText) {
+    try {
+      payload = JSON.parse(rawText);
+    } catch {
+      payload = null;
+    }
+  }
+  return { payload, rawText };
+}
+
+function resolveConsoleUrl(entry, region) {
+  const perRegion = entry.consoleUrls && entry.consoleUrls[region];
+  return perRegion || entry.consoleUrl || entry.keyUrl || null;
+}
+
+function upstreamErrorNote(payload, response) {
+  return (payload && payload.error && payload.error.message)
+    || (payload && payload.message)
+    || ('HTTP ' + response.status);
+}
+
+async function probeModelsQuota(args) {
+  const { baseUrl, headers, protocol, fetchImpl, base } = args;
+  const response = await fetchImpl(baseUrl + '/models', {
     method: 'GET',
     headers,
-    signal: AbortSignal.timeout?.(15_000),
+    signal: quotaSignal(),
   });
-  let rateLimit = extractRateLimitHeaders(protocol, response.headers);
-
-  let payload = null;
-  const rawText = await response.text();
-  try {
-    payload = rawText ? JSON.parse(rawText) : null;
-  } catch {
-    payload = null;
-  }
-
+  const { payload } = await readJsonResponse(response);
+  const rateLimit = extractRateLimitHeaders(protocol, response.headers);
   if (!response.ok) {
-    // MiniMax fallback: non-Token-Plan standard accounts may return 404/400 on /token_plan/remains; verify free /models instead
-    if (providerId === 'minimax' && response.status !== 401 && response.status !== 403) {
-      const fbRes = await fetchImpl(`${baseUrl}/models`, {
-        method: 'GET',
-        headers,
-        signal: AbortSignal.timeout?.(15_000),
-      });
-      rateLimit = extractRateLimitHeaders(protocol, fbRes.headers) || rateLimit;
-      if (fbRes.ok) {
-        const fbJson = await fbRes.json().catch(() => null);
-        const modelCount = Array.isArray(fbJson?.data) ? fbJson.data.length : null;
-        return {
-          ok: true,
-          valid: true,
-          providerId,
-          region: resolved.region,
-          mode: 'meter',
-          modelCount,
-          rateLimit,
-          checkedAt: Date.now(),
-          note: 'Verified via /models fallback',
-        };
-      }
-    }
     return {
+      ...base,
       ok: false,
       valid: false,
-      providerId,
-      region: resolved.region,
-      mode: entry.quotaMode,
       status: response.status,
       rateLimit,
-      note: payload?.error?.message || payload?.message || `HTTP ${response.status}`,
-      checkedAt: Date.now(),
+      note: upstreamErrorNote(payload, response),
     };
   }
-
-  const baseResult = {
-    ok: true,
-    valid: true,
-    providerId,
-    region: resolved.region,
-    mode: entry.quotaMode,
-    rateLimit,
-    checkedAt: Date.now(),
-  };
-
-  if (providerId === 'openrouter') {
-    const totalCredits = Number(payload?.data?.total_credits ?? 0);
-    const totalUsage = Number(payload?.data?.total_usage ?? 0);
-    return {
-      ...baseResult,
-      balance: roundNum(totalCredits - totalUsage),
-      totalCredits: roundNum(totalCredits),
-      totalUsage: roundNum(totalUsage),
-      currency: 'USD',
-      note: 'OpenRouter credits',
-    };
-  }
-
-  if (providerId === 'deepseek') {
-    const info = Array.isArray(payload?.balance_infos) ? payload.balance_infos[0] : null;
-    const balance = info ? Number(info.total_balance ?? 0) : null;
-    return {
-      ...baseResult,
-      balance: balance !== null && Number.isFinite(balance) ? roundNum(balance) : null,
-      currency: info?.currency || 'CNY',
-      note: payload?.is_available === false ? 'Account unavailable' : 'DeepSeek balance',
-    };
-  }
-
-  if (providerId === 'kimi') {
-    const avail = Number(payload?.data?.available_balance ?? 0);
-    const voucher = Number(payload?.data?.voucher_balance ?? 0);
-    return {
-      ...baseResult,
-      balance: roundNum(avail),
-      voucherBalance: roundNum(voucher),
-      currency: 'CNY',
-      note: 'Moonshot Kimi balance',
-    };
-  }
-
-  if (providerId === 'stepfun') {
-    const bal = payload?.data?.balance ?? payload?.balance ?? payload?.data?.cash_balance ?? null;
-    return {
-      ...baseResult,
-      balance: bal !== null && Number.isFinite(Number(bal)) ? roundNum(Number(bal)) : null,
-      currency: payload?.data?.currency || 'CNY',
-      note: 'StepFun account',
-    };
-  }
-
-  if (providerId === 'minimax') {
-    const remains = Array.isArray(payload?.model_remains) ? payload.model_remains[0] : null;
-    const total = Number(remains?.current_interval_total_count ?? 0);
-    const used = Number(remains?.current_interval_usage_count ?? 0);
-    const remainingTokens = remains ? Math.max(0, total - used) : null;
-    return {
-      ...baseResult,
-      remainingTokens,
-      totalTokens: remains ? total : null,
-      note: 'MiniMax token plan',
-    };
-  }
-
-  // Zero-cost free /models verification for claude, openai, gemini, glm, qwen
   const modelCount = Array.isArray(payload?.data)
     ? payload.data.length
     : Array.isArray(payload?.models)
       ? payload.models.length
       : null;
+  return {
+    ...base,
+    ok: true,
+    valid: true,
+    mode: 'meter',
+    modelCount,
+    rateLimit,
+    note: args.fallbackNote || 'Verified via /models (local token ledger)',
+  };
+}
+
+async function fetchOpenRouterQuota(args) {
+  const { baseUrl, headers, fetchImpl, base } = args;
+  const response = await fetchImpl(baseUrl + '/credits', {
+    method: 'GET',
+    headers,
+    signal: quotaSignal(),
+  });
+  const { payload } = await readJsonResponse(response);
+  const rateLimit = extractRateLimitHeaders('openai-compat', response.headers);
+  if (!response.ok) {
+    return {
+      ...base,
+      ok: false,
+      valid: false,
+      status: response.status,
+      rateLimit,
+      note: upstreamErrorNote(payload, response),
+    };
+  }
+  const totalCredits = toNumber(payload?.data?.total_credits) ?? 0;
+  const totalUsage = toNumber(payload?.data?.total_usage) ?? 0;
+  const result = {
+    ...base,
+    ok: true,
+    valid: true,
+    rateLimit,
+    balance: roundNum(totalCredits - totalUsage),
+    totalCredits: roundNum(totalCredits),
+    totalUsage: roundNum(totalUsage),
+    currency: 'USD',
+    note: 'OpenRouter credits',
+  };
+  try {
+    const keyRes = await fetchImpl(baseUrl + '/key', {
+      method: 'GET',
+      headers,
+      signal: quotaSignal(),
+    });
+    const { payload: keyPayload } = await readJsonResponse(keyRes);
+    const key = keyPayload?.data;
+    if (keyRes.ok && key && typeof key === 'object') {
+      const limit = toNumber(key.limit);
+      const remaining = toNumber(key.limit_remaining);
+      const usage = toNumber(key.usage);
+      const budget = key.effective_budget && typeof key.effective_budget === 'object' ? key.effective_budget : null;
+      const budgetLimit = toNumber(budget?.limit_usd);
+      if (limit !== null) {
+        const used = usage !== null ? usage : (remaining !== null ? limit - remaining : null);
+        result.windows.push(buildWindow({
+          kind: 'limit',
+          total: limit,
+          used,
+          remaining: remaining !== null ? remaining : (used !== null ? limit - used : null),
+          resetsAt: budget?.resets_at ?? null,
+          unit: 'usd',
+          resetInterval: key.limit_reset || budget?.reset_interval || null,
+        }));
+      } else if (budgetLimit !== null) {
+        result.windows.push(buildWindow({
+          kind: 'limit',
+          total: budgetLimit,
+          used: toNumber(budget?.spend_usd),
+          remaining: toNumber(budget?.remaining_usd),
+          resetsAt: budget?.resets_at ?? null,
+          unit: 'usd',
+          resetInterval: budget?.reset_interval || null,
+        }));
+      }
+      const usageKeys = ['usage_daily', 'usage_weekly', 'usage_monthly', 'usage_total'];
+      for (const usageKey of usageKeys) {
+        const value = toNumber(usageKey === 'usage_total' ? key.usage : key[usageKey]);
+        if (value !== null) result.breakdown.push({ key: usageKey, value: roundNum(value), unit: 'usd' });
+      }
+      const rl = key.rate_limit;
+      if (rl && toNumber(rl.requests) !== null) {
+        result.breakdown.push({
+          key: 'rate_limit',
+          value: String(rl.requests) + ' / ' + String(rl.interval || '?'),
+          unit: 'text',
+        });
+      }
+    }
+  } catch {
+    // Key metadata is optional; the credits snapshot stays valid on its own.
+  }
+  return result;
+}
+
+async function fetchDeepSeekQuota(args) {
+  const { baseUrl, headers, fetchImpl, base } = args;
+  const response = await fetchImpl(baseUrl + '/user/balance', {
+    method: 'GET',
+    headers,
+    signal: quotaSignal(),
+  });
+  const { payload } = await readJsonResponse(response);
+  const rateLimit = extractRateLimitHeaders('openai-compat', response.headers);
+  if (!response.ok) {
+    return {
+      ...base,
+      ok: false,
+      valid: false,
+      status: response.status,
+      rateLimit,
+      note: upstreamErrorNote(payload, response),
+    };
+  }
+  const infos = Array.isArray(payload?.balance_infos) ? payload.balance_infos : [];
+  const info = infos.find((row) => row?.currency === 'CNY') || infos[0] || null;
+  const balance = info ? toNumber(info.total_balance) : null;
+  const breakdown = [];
+  if (info) {
+    const granted = toNumber(info.granted_balance);
+    const toppedUp = toNumber(info.topped_up_balance);
+    const unit = info.currency || 'CNY';
+    if (granted !== null) breakdown.push({ key: 'granted', value: roundNum(granted), unit });
+    if (toppedUp !== null) breakdown.push({ key: 'topped_up', value: roundNum(toppedUp), unit });
+  }
+  return {
+    ...base,
+    ok: true,
+    valid: true,
+    rateLimit,
+    balance: balance === null ? null : roundNum(balance),
+    currency: info?.currency || 'CNY',
+    breakdown,
+    note: payload?.is_available === false ? 'Account unavailable' : 'DeepSeek balance',
+  };
+}
+
+async function fetchKimiQuota(args) {
+  const { baseUrl, headers, fetchImpl, base } = args;
+  const response = await fetchImpl(baseUrl + '/users/me/balance', {
+    method: 'GET',
+    headers,
+    signal: quotaSignal(),
+  });
+  const { payload } = await readJsonResponse(response);
+  const rateLimit = extractRateLimitHeaders('openai-compat', response.headers);
+  if (!response.ok) {
+    return {
+      ...base,
+      ok: false,
+      valid: false,
+      status: response.status,
+      rateLimit,
+      note: upstreamErrorNote(payload, response),
+    };
+  }
+  const data = payload?.data && typeof payload.data === 'object' ? payload.data : payload;
+  const available = toNumber(data?.available_balance);
+  const voucher = toNumber(data?.voucher_balance);
+  const cash = toNumber(data?.cash_balance);
+  const breakdown = [];
+  if (voucher !== null) breakdown.push({ key: 'voucher', value: roundNum(voucher), unit: 'CNY' });
+  if (cash !== null) breakdown.push({ key: 'cash', value: roundNum(cash), unit: 'CNY' });
+  return {
+    ...base,
+    ok: true,
+    valid: true,
+    rateLimit,
+    balance: available === null ? null : roundNum(available),
+    currency: 'CNY',
+    breakdown,
+    note: 'Moonshot Kimi balance',
+  };
+}
+
+async function fetchStepFunQuota(args) {
+  const { baseUrl, headers, fetchImpl, base } = args;
+  const response = await fetchImpl(baseUrl + '/accounts', {
+    method: 'GET',
+    headers,
+    signal: quotaSignal(),
+  });
+  const { payload } = await readJsonResponse(response);
+  const rateLimit = extractRateLimitHeaders('openai-compat', response.headers);
+  if (!response.ok) {
+    return {
+      ...base,
+      ok: false,
+      valid: false,
+      status: response.status,
+      rateLimit,
+      note: upstreamErrorNote(payload, response),
+    };
+  }
+  const src = payload?.data && typeof payload.data === 'object' ? payload.data : payload;
+  const balance = toNumber(src?.balance ?? src?.cash_balance ?? payload?.balance);
+  const breakdown = [];
+  const cash = toNumber(src?.total_cash_balance);
+  const voucher = toNumber(src?.total_voucher_balance);
+  if (cash !== null) breakdown.push({ key: 'cash', value: roundNum(cash), unit: 'CNY' });
+  if (voucher !== null) breakdown.push({ key: 'voucher', value: roundNum(voucher), unit: 'CNY' });
+  if (src?.type) breakdown.push({ key: 'account_type', value: String(src.type), unit: 'text' });
+  return {
+    ...base,
+    ok: true,
+    valid: true,
+    rateLimit,
+    balance: balance === null ? null : roundNum(balance),
+    currency: src?.currency || 'CNY',
+    breakdown,
+    note: 'StepFun account',
+  };
+}
+
+async function fetchMiniMaxQuota(args) {
+  const { baseUrl, headers, fetchImpl, base, entry } = args;
+  const response = await fetchImpl(baseUrl + entry.quotaPath, {
+    method: 'GET',
+    headers,
+    signal: quotaSignal(),
+  });
+  const { payload } = await readJsonResponse(response);
+  const rateLimit = extractRateLimitHeaders('openai-compat', response.headers);
+
+  const bizCode = payload?.base_resp?.status_code;
+  const bizMsg = payload?.base_resp?.status_msg;
+  const bizFailed = bizCode !== undefined && bizCode !== null && toNumber(bizCode) !== 0;
+
+  if (!response.ok || bizFailed) {
+    if (!bizFailed) {
+      const planNote = bizMsg || upstreamErrorNote(payload, response);
+      return probeModelsQuota({
+        baseUrl,
+        headers,
+        protocol: 'openai-compat',
+        fetchImpl,
+        base,
+        fallbackNote: `Verified via /models - plan quota unavailable (${planNote})`,
+      });
+    }
+    return {
+      ...base,
+      ok: false,
+      valid: false,
+      status: response.status,
+      rateLimit,
+      note: bizMsg || upstreamErrorNote(payload, response),
+    };
+  }
+
+  const root = payload?.data && typeof payload.data === 'object' ? payload.data : payload;
+  const items = Array.isArray(root?.model_remains)
+    ? root.model_remains
+    : Array.isArray(payload?.model_remains)
+      ? payload.model_remains
+      : [];
+
+  const pickNumber = (key) => {
+    const candidates = [root ? root[key] : undefined];
+    for (const item of items) candidates.push(item ? item[key] : undefined);
+    for (const candidate of candidates) {
+      const num = toNumber(candidate);
+      if (num !== null && num > 0) return num;
+    }
+    for (const candidate of candidates) {
+      const num = toNumber(candidate);
+      if (num !== null) return num;
+    }
+    return null;
+  };
+  const pickValue = (key) => {
+    const candidates = [root ? root[key] : undefined];
+    for (const item of items) candidates.push(item ? item[key] : undefined);
+    for (const candidate of candidates) {
+      if (candidate !== undefined && candidate !== null && candidate !== '') return candidate;
+    }
+    return null;
+  };
+
+  // Upstream names these fields *_usage_count but live responses report REMAINING quota
+  // (MiniMax-M2 issue #99; openclaw PR #87184 closed after confirming remaining semantics).
+  const intervalTotal = pickNumber('current_interval_total_count');
+  const intervalRemaining = pickNumber('current_interval_usage_count');
+  const weeklyTotal = pickNumber('current_weekly_total_count');
+  const weeklyRemaining = pickNumber('current_weekly_usage_count');
+  const weeklyUnlimited = toNumber(pickValue('current_weekly_status')) === 3;
+
+  const windows = [];
+  if (intervalTotal !== null) {
+    const remaining = intervalRemaining !== null ? Math.max(0, intervalRemaining) : null;
+    const used = remaining !== null ? Math.max(0, intervalTotal - remaining) : null;
+    windows.push(buildWindow({
+      kind: 'rolling',
+      total: intervalTotal,
+      used,
+      remaining,
+      resetsAt: pickValue('current_interval_reset_time') ?? pickValue('end_time') ?? null,
+      unit: 'token',
+    }));
+  }
+  if (weeklyUnlimited) {
+    windows.push(buildWindow({ kind: 'weekly', unlimited: true, unit: 'token' }));
+  } else if (weeklyTotal !== null) {
+    const remaining = weeklyRemaining !== null ? Math.max(0, weeklyRemaining) : null;
+    const used = remaining !== null ? Math.max(0, weeklyTotal - remaining) : null;
+    windows.push(buildWindow({
+      kind: 'weekly',
+      total: weeklyTotal,
+      used,
+      remaining,
+      resetsAt: pickValue('current_weekly_reset_time') ?? null,
+      unit: 'token',
+    }));
+  }
+
+  const breakdown = [];
+  for (const item of items.slice(0, 8)) {
+    const label = item?.model_name || item?.model;
+    if (!label) continue;
+    const total = toNumber(item.current_interval_total_count);
+    const remaining = toNumber(item.current_interval_usage_count) ?? toNumber(item.remains);
+    if (total === null && remaining === null) continue;
+    breakdown.push({
+      key: 'model',
+      label: String(label),
+      value: remaining === null ? null : roundNum(remaining),
+      total: total === null ? null : roundNum(total),
+      unit: 'token',
+    });
+  }
 
   return {
-    ...baseResult,
+    ...base,
+    ok: true,
+    valid: true,
+    rateLimit,
+    windows,
+    breakdown,
+    remainingTokens: intervalRemaining === null ? null : Math.max(0, intervalRemaining),
+    totalTokens: intervalTotal,
+    rawKeys: root && typeof root === 'object' ? Object.keys(root).slice(0, 24) : [],
+    note: windows.length > 0
+      ? 'MiniMax plan windows (usage_count fields report remaining quota)'
+      : 'MiniMax plan endpoint reachable but returned no window fields',
+  };
+}
+
+function classifyGlmLimit(limit) {
+  const unit = toNumber(limit?.unit);
+  const number = toNumber(limit?.number);
+  if (unit === 3 && number === 5) return 'rolling';
+  if (unit === 6 && number === 1) return 'weekly';
+  return classifyWindow(limit?.nextResetTime);
+}
+
+async function fetchGlmQuota(args) {
+  const { baseUrl, headers, fetchImpl, base, entry, region, apiKey } = args;
+  const quotaUrl = entry.quotaUrls && (entry.quotaUrls[region] || entry.quotaUrls[entry.defaultRegion]);
+  let planNote = null;
+  if (quotaUrl) {
+    try {
+      // BigModel plan quota expects the raw key in Authorization (no Bearer prefix).
+      const response = await fetchImpl(quotaUrl, {
+        method: 'GET',
+        headers: { Authorization: apiKey },
+        signal: quotaSignal(),
+      });
+      const { payload } = await readJsonResponse(response);
+      const limits = Array.isArray(payload?.data?.limits) ? payload.data.limits : [];
+      const succeeded = response.ok && payload && (payload.success === true || toNumber(payload.code) === 200);
+      if (succeeded && limits.length > 0) {
+        const sorted = limits.slice().sort((a, b) => {
+          const left = toEpochMs(a?.nextResetTime);
+          const right = toEpochMs(b?.nextResetTime);
+          return (left === null ? Number.MAX_SAFE_INTEGER : left) - (right === null ? Number.MAX_SAFE_INTEGER : right);
+        });
+        const windows = sorted.map((limit) => {
+          const total = toNumber(limit?.usage);
+          const used = toNumber(limit?.currentValue);
+          const remaining = toNumber(limit?.remaining);
+          return buildWindow({
+            kind: classifyGlmLimit(limit),
+            total,
+            used,
+            remaining: remaining !== null ? remaining : (total !== null && used !== null ? total - used : null),
+            percent: toNumber(limit?.percentage),
+            resetsAt: limit?.nextResetTime ?? null,
+            unit: 'credit',
+          });
+        });
+        const breakdown = [];
+        if (payload?.data?.level) {
+          breakdown.push({ key: 'plan', value: String(payload.data.level).toUpperCase(), unit: 'text' });
+        }
+        return {
+          ...base,
+          ok: true,
+          valid: true,
+          mode: 'window',
+          windows,
+          breakdown,
+          note: 'GLM plan quota via /api/monitor/usage/quota/limit',
+        };
+      }
+      planNote = payload?.msg || payload?.message || (response.ok ? 'no plan limits returned' : 'HTTP ' + response.status);
+    } catch (err) {
+      planNote = err?.message || 'plan quota endpoint error';
+    }
+  }
+  return probeModelsQuota({
+    baseUrl,
+    headers,
+    protocol: 'openai-compat',
+    fetchImpl,
+    base,
+    fallbackNote: planNote
+      ? 'Verified via /models - plan quota unavailable (' + planNote + ')'
+      : 'Verified via /models (local token ledger)',
+  });
+}
+
+async function fetchQwenQuota(args) {
+  const { baseUrl, headers, fetchImpl, base, entry, region, protocol } = args;
+  const quotaUrl = entry.quotaUrls && entry.quotaUrls[region];
+  let quotaNote = null;
+  if (quotaUrl) {
+    try {
+      const response = await fetchImpl(quotaUrl, {
+        method: 'GET',
+        headers,
+        signal: quotaSignal(),
+      });
+      const { payload } = await readJsonResponse(response);
+      if (response.ok && payload) {
+        const root = payload?.data && typeof payload.data === 'object' ? payload.data : payload;
+        const remaining = firstNumber(root, ['remaining', 'remain', 'remaining_tokens', 'available', 'left']);
+        const total = firstNumber(root, ['total', 'limit', 'total_tokens', 'quota']);
+        const used = firstNumber(root, ['used', 'usage', 'used_tokens', 'consumed']);
+        const resetsAt = firstValue(root, ['reset_time', 'reset_at', 'resetTime', 'expire_time', 'expires_at']);
+        if (remaining !== null || total !== null) {
+          return {
+            ...base,
+            ok: true,
+            valid: true,
+            mode: 'window',
+            windows: [buildWindow({
+              kind: 'limit',
+              total,
+              used: used !== null ? used : (total !== null && remaining !== null ? total - remaining : null),
+              remaining,
+              resetsAt,
+              unit: 'token',
+            })],
+            rawKeys: Object.keys(root).slice(0, 24),
+            note: 'DashScope account quota (undocumented endpoint)',
+          };
+        }
+        quotaNote = 'quota payload not recognized';
+      } else {
+        quotaNote = payload?.message || payload?.error?.message || 'HTTP ' + response.status;
+      }
+    } catch (err) {
+      quotaNote = err?.message || 'quota endpoint error';
+    }
+  }
+  return probeModelsQuota({
+    baseUrl,
+    headers,
+    protocol,
+    fetchImpl,
+    base,
+    fallbackNote: quotaNote
+      ? 'Verified via /models - account quota unavailable (' + quotaNote + ')'
+      : 'Verified via /models (local token ledger)',
+  });
+}
+
+function openCodeQuotaError(payload, response) {
+  const message = String(upstreamErrorNote(payload, response) || '');
+  const type = String(payload?.error?.type || payload?.type || '');
+  const text = `${type} ${message}`;
+  if (/subscription ended|payment method|subscribe again/i.test(text)) {
+    return { errorCode: 'subscription_ended', note: 'Subscription ended; update payment method' };
+  }
+  if (/subscription required|not subscribed|no active subscription/i.test(text)) {
+    return { errorCode: 'subscription_required', note: 'Subscription required' };
+  }
+  if (/entitlement/i.test(text)) {
+    return { errorCode: 'subscription_required', note: 'Subscription required' };
+  }
+  if (response.status === 401) return { errorCode: 'invalid_key', note: 'Invalid API key' };
+  if (response.status === 403) return { errorCode: 'forbidden', note: 'Access denied' };
+  return { errorCode: 'quota_error', note: 'OpenCode quota request failed' };
+}
+
+async function fetchOpenCodeQuota(args) {
+  const { headers, fetchImpl, base, entry, region } = args;
+  if (region === 'go') {
+    const usageUrl = entry.usageUrls && entry.usageUrls.go;
+    const response = await fetchImpl(usageUrl, {
+      method: 'GET',
+      headers,
+      signal: quotaSignal(),
+    });
+    const { payload } = await readJsonResponse(response);
+    if (!response.ok) {
+      return {
+        ...base,
+        ok: false,
+        valid: false,
+        status: response.status,
+        ...openCodeQuotaError(payload, response),
+      };
+    }
+    const usage = payload?.usage && typeof payload.usage === 'object' ? payload.usage : {};
+    const windows = [];
+    const meters = [['rolling', 'rolling'], ['weekly', 'weekly'], ['monthly', 'monthly']];
+    for (const [key, kind] of meters) {
+      const meter = usage[key];
+      if (!meter || typeof meter !== 'object') continue;
+      windows.push(buildWindow({
+        kind,
+        percent: toNumber(meter.percent),
+        resetsAt: meter.resetsAt ?? null,
+        unit: 'percent',
+        status: meter.status || null,
+      }));
+    }
+    return {
+      ...base,
+      ok: true,
+      valid: true,
+      mode: 'window',
+      windows,
+      note: windows.length > 0
+        ? 'OpenCode Go usage windows'
+        : 'OpenCode Go usage endpoint returned no meters',
+    };
+  }
+  const modelsUrl = entry.modelsUrls && entry.modelsUrls.zen;
+  const response = await fetchImpl(modelsUrl, {
+    method: 'GET',
+    headers,
+    signal: quotaSignal(),
+  });
+  const { payload } = await readJsonResponse(response);
+  if (!response.ok) {
+    return {
+      ...base,
+      ok: false,
+      valid: false,
+      status: response.status,
+      ...openCodeQuotaError(payload, response),
+    };
+  }
+  const modelCount = Array.isArray(payload?.data) ? payload.data.length : null;
+  return {
+    ...base,
+    ok: true,
+    valid: true,
+    mode: 'meter',
     modelCount,
-    note: 'Verified via /models (local token ledger)',
+    note: 'OpenCode Models (pay-as-you-go) - no window quota API',
+  };
+}
+
+export async function fetchProviderQuota({ providerId, region, apiKey, fetchImpl = fetch }) {
+  if (!apiKey || typeof apiKey !== 'string') {
+    throw new ProviderValidationError('Missing API key', 400);
+  }
+  const resolved = resolveProviderConfig(providerId, region);
+  const { entry, baseUrl, protocol, region: usedRegion } = resolved;
+  const headers = buildAuthHeaders(protocol, apiKey);
+  const base = {
+    providerId,
+    region: usedRegion,
+    mode: entry.quotaMode,
+    checkedAt: Date.now(),
+    consoleUrl: resolveConsoleUrl(entry, usedRegion),
+    videoQuota: entry.videoQuota || null,
+    windowQuota: entry.windowQuota || 'unknown',
+    windows: [],
+    breakdown: [],
+  };
+
+  switch (providerId) {
+    case 'openrouter':
+      return fetchOpenRouterQuota({ baseUrl, headers, fetchImpl, base });
+    case 'deepseek':
+      return fetchDeepSeekQuota({ baseUrl, headers, fetchImpl, base });
+    case 'kimi':
+      return fetchKimiQuota({ baseUrl, headers, fetchImpl, base });
+    case 'stepfun':
+      return fetchStepFunQuota({ baseUrl, headers, fetchImpl, base });
+    case 'minimax':
+      return fetchMiniMaxQuota({ baseUrl, headers, fetchImpl, base, entry });
+    case 'glm':
+      return fetchGlmQuota({ baseUrl, headers, fetchImpl, base, entry, region: usedRegion, apiKey });
+    case 'qwen':
+      return fetchQwenQuota({ baseUrl, headers, fetchImpl, base, entry, region: usedRegion, protocol });
+    case 'opencode':
+      return fetchOpenCodeQuota({ headers, fetchImpl, base, entry, region: usedRegion });
+    default:
+      return probeModelsQuota({ baseUrl, headers, protocol, fetchImpl, base });
+  }
+}
+
+const GENERATION_LIMITS = {
+  claude: { temperature: [0, 1], maxTokens: 128000 },
+  kimi: { temperature: [0, 1], maxTokens: 32768 },
+  gemini: { temperature: [0, 2], maxTokens: 65536 },
+  minimax: { temperature: [0, 2], maxTokens: 131072 },
+  opencode: { temperature: [0, 2], maxTokens: 131072 },
+  openai: { temperature: [0, 2], maxTokens: 32768 },
+  openrouter: { temperature: [0, 2], maxTokens: 32768 },
+  deepseek: { temperature: [0, 2], maxTokens: 32768 },
+  stepfun: { temperature: [0, 2], maxTokens: 32768 },
+  glm: { temperature: [0, 2], maxTokens: 32768 },
+  qwen: { temperature: [0, 2], maxTokens: 32768 },
+};
+
+function modelSupportsTemperature(providerId, model) {
+  const id = String(model || '').toLowerCase();
+  if (providerId === 'openai' && /^o\d/.test(id)) return false;
+  if (providerId === 'deepseek' && /reasoner/.test(id)) return false;
+  if (providerId === 'kimi' && /k[23]\.(?:6|7)|k3/.test(id)) return false;
+  if (providerId === 'minimax' && /minimax-m[34]/i.test(id)) return false;
+  if (providerId === 'gemini' && /gemini-[3-9]/i.test(id)) return false;
+  return true;
+}
+
+export function normalizeGenerationParams(providerId, model, temperature, maxTokens) {
+  const limits = GENERATION_LIMITS[providerId] || GENERATION_LIMITS.openrouter;
+  const rawTemperature = Number(temperature);
+  const rawMaxTokens = Number(maxTokens);
+  return {
+    temperature: Math.max(limits.temperature[0], Math.min(limits.temperature[1], Number.isFinite(rawTemperature) ? rawTemperature : 0.7)),
+    maxTokens: Math.max(1, Math.min(limits.maxTokens, Number.isFinite(rawMaxTokens) ? Math.round(rawMaxTokens) : 4096)),
+    supportsTemperature: modelSupportsTemperature(providerId, model),
   };
 }
 
@@ -373,6 +1056,7 @@ export function buildUpstreamChatRequest({
   }
   const resolved = resolveProviderConfig(providerId, region);
   const { protocol, baseUrl } = resolved;
+  const params = normalizeGenerationParams(providerId, model, temperature, maxTokens);
 
   if (protocol === 'anthropic') {
     const systemMsgs = messages.filter((m) => m.role === 'system').map((m) => m.content).join('\n\n');
@@ -382,10 +1066,10 @@ export function buildUpstreamChatRequest({
     const body = {
       model: model.trim(),
       messages: chatMsgs,
-      max_tokens: Number(maxTokens) || 2048,
-      temperature: Number.isFinite(Number(temperature)) ? Number(temperature) : 0.7,
+      max_tokens: params.maxTokens,
       stream: true,
     };
+    if (params.supportsTemperature) body.temperature = params.temperature;
     if (systemMsgs) body.system = systemMsgs;
     return {
       protocol,
@@ -410,10 +1094,10 @@ export function buildUpstreamChatRequest({
     const body = {
       contents,
       generationConfig: {
-        temperature: Number.isFinite(Number(temperature)) ? Number(temperature) : 0.7,
-        maxOutputTokens: Number(maxTokens) || 2048,
+        maxOutputTokens: params.maxTokens,
       },
     };
+    if (params.supportsTemperature) body.generationConfig.temperature = params.temperature;
     if (systemMsgs) {
       body.systemInstruction = { parts: [{ text: systemMsgs }] };
     }
@@ -436,10 +1120,11 @@ export function buildUpstreamChatRequest({
   const body = {
     model: model.trim(),
     messages: cleanMsgs,
-    temperature: Number.isFinite(Number(temperature)) ? Number(temperature) : 0.7,
-    max_tokens: Number(maxTokens) || 2048,
     stream: true,
   };
+  if (providerId === 'openai') body.max_completion_tokens = params.maxTokens;
+  else body.max_tokens = params.maxTokens;
+  if (params.supportsTemperature) body.temperature = params.temperature;
   if (providerId === 'openai' || providerId === 'openrouter' || providerId === 'deepseek') {
     body.stream_options = { include_usage: true };
   }

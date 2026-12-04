@@ -97,7 +97,7 @@ export function createToolsExplorer({ onOpenManual } = {}) {
             <span class="tool-version-pill">${version}</span>
           </span>
           ${xVoices}
-          <span class="tool-card-meta"><span>${cats[tool.category]} · ${form}</span><span aria-hidden="true">→</span></span>
+          <span class="tool-card-meta"><span>${cats[tool.category]} · ${form}</span></span>
         </button>
       `;
     }).join('');
@@ -135,7 +135,7 @@ export function createToolsExplorer({ onOpenManual } = {}) {
       ? `<code>${tool.cli}</code>${cliHint ? `<small>${cliHint}</small>` : ''}`
       : `<span>${cliText}</span>${cliHint ? `<small>${cliHint}</small>` : ''}`;
     const openSourceDisplay = tool.openSource
-      ? `<a class="tool-spec-link" href="${tool.openSource}" target="_blank" rel="noopener noreferrer">${tool.openSourceLabel || tool.openSource.replace('https://github.com/', '')}<span aria-hidden="true">↗</span></a>`
+      ? `<a class="tool-spec-link" href="${tool.openSource}" target="_blank" rel="noopener noreferrer">${tool.openSourceLabel || tool.openSource.replace('https://github.com/', '')}</a>`
       : `<span class="tool-spec-muted">${t.specClosed}</span>`;
     const modelsBlock = (tool.supportedModels || []).length ? `
       <div class="tool-models-section">
@@ -154,7 +154,6 @@ export function createToolsExplorer({ onOpenManual } = {}) {
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4l16 16M20 4 4 20"/></svg>
               <strong>${person.name}</strong>
               <span>@${person.handle}</span>
-              <i aria-hidden="true">↗</i>
             </a>
           `).join('')}
         </div>
@@ -165,7 +164,7 @@ export function createToolsExplorer({ onOpenManual } = {}) {
 
     detail.innerHTML = `
       <div class="tool-detail-mark tool-logo-box" style="--tool-color: ${tool.color}" aria-hidden="true">${renderToolLogo(tool.id, tool.mark)}</div>
-      <p class="detail-code">${cats[tool.category].toUpperCase()} / ${form}</p>
+      <p class="detail-code">${cats[tool.category]} / ${form}</p>
       <h2 id="tool-detail-title">${name}</h2>
       <p class="tool-detail-tagline">${tagline}</p>
       <p class="tool-detail-summary">${summary}</p>
@@ -188,21 +187,20 @@ export function createToolsExplorer({ onOpenManual } = {}) {
       </div>
       <button type="button" class="drawer-manual-cta" data-open-manual="${tool.id}">
         <span>${manualCta}</span>
-        <i aria-hidden="true">→</i>
       </button>
       ${modelsBlock}
       ${xBlock}
       <div class="tool-capabilities">
         <p class="section-label">${t.capSectionLabel}</p>
-        <ol>${capabilities.map((capability, index) => `<li><span>0${index + 1}</span>${capability}</li>`).join('')}</ol>
+        <ol>${capabilities.map((capability) => `<li>${capability}</li>`).join('')}</ol>
       </div>
       <div class="tool-scenario">
         <p class="section-label">${t.workflowSectionLabel}</p>
         <p>${scenario}</p>
       </div>
       <div class="tool-links-row">
-        <a class="tool-official" href="${toolLinks[tool.id]}" target="_blank" rel="noopener noreferrer">${t.visitOfficial}<span aria-hidden="true">↗</span></a>
-        ${tool.openSource ? `<a class="tool-official tool-official-secondary" href="${tool.openSource}" target="_blank" rel="noopener noreferrer">${t.visitRepo}<span aria-hidden="true">↗</span></a>` : ''}
+        <a class="tool-official" href="${toolLinks[tool.id]}" target="_blank" rel="noopener noreferrer">${t.visitOfficial}</a>
+        ${tool.openSource ? `<a class="tool-official tool-official-secondary" href="${tool.openSource}" target="_blank" rel="noopener noreferrer">${t.visitRepo}</a>` : ''}
       </div>
       <div class="tool-detail-footer"><span>${cats[tool.category]}</span><span>${form}</span></div>
     `;
