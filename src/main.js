@@ -1,73 +1,177 @@
 import './style.css';
 import { paradigms, statLabels } from './data/paradigms.js';
+import { getLang, onLangChange, pick, setLang, uiText } from './data/i18n.js';
 import { createUniverse } from './scene/universe.js';
 import { createToolsExplorer } from './tools.js';
+import { createAtlasModules } from './atlas.js';
+import { createManualPage } from './manual.js';
 
 const app = document.querySelector('#app');
 const detailPanel = document.querySelector('#detail-panel');
 const detailContent = document.querySelector('#detail-content');
 const helpModal = document.querySelector('#help-modal');
 const playButton = document.querySelector('#play-button');
-const toolsView = document.querySelector('#tools-view');
+const themeToggle = document.querySelector('#theme-toggle');
+const themeIconMoon = document.querySelector('#theme-icon-moon');
+const themeIconSun = document.querySelector('#theme-icon-sun');
 const sectionButtons = [...document.querySelectorAll('[data-section]')];
-const themeButtons = [...document.querySelectorAll('[data-theme-value]')];
-const toolsExplorer = createToolsExplorer();
+const langButtons = [...document.querySelectorAll('[data-lang-value]')];
+
+const sectionViews = {
+  models: document.querySelector('#models-view'),
+  tools: document.querySelector('#tools-view'),
+  benchmarks: document.querySelector('#benchmarks-view'),
+  ecosystem: document.querySelector('#ecosystem-view'),
+  papers: document.querySelector('#papers-view'),
+};
+
 let selectedIndex = -1;
 let currentSection = 'paradigms';
+let currentTheme = 'light';
 let resumePlaying = true;
 let universe;
 
+const manualPage = createManualPage();
+const toolsExplorer = createToolsExplorer({
+  onOpenManual(toolId) {
+    manualPage.open(toolId);
+  },
+});
+const atlasModules = createAtlasModules({
+  onJumpParadigm(paradigmId) {
+    showSection('paradigms');
+    selectParadigm(paradigmId);
+  },
+  onOpenSharedDrawer() {
+    toolsExplorer.clearActive();
+  },
+});
+
+document.querySelector('#tool-grid').addEventListener('click', (e) => {
+  if (e.target.closest('[data-tool-id]')) atlasModules.clearActive();
+});
+
+function updateThemeButtonLabel() {
+  const t = uiText[getLang()];
+  const isLight = currentTheme === 'light';
+  themeIconMoon.hidden = !isLight;
+  themeIconSun.hidden = isLight;
+  const label = isLight ? t.themeSwitchToDark : t.themeSwitchToLight;
+  themeToggle.title = label;
+  themeToggle.setAttribute('aria-label', label);
+}
+
 function setTheme(theme, persist = true) {
-  app.dataset.theme = theme;
-  themeButtons.forEach((button) => {
-    const active = button.dataset.themeValue === theme;
-    button.classList.toggle('active', active);
-    button.setAttribute('aria-pressed', String(active));
-  });
-  document.querySelector('meta[name="theme-color"]').content = theme === 'light' ? '#f2f4f1' : theme === 'neutral' ? '#171a19' : '#070b0e';
-  universe?.setTheme(theme);
+  currentTheme = theme === 'dark' ? 'dark' : 'light';
+  app.dataset.theme = currentTheme;
+  document.querySelector('meta[name="theme-color"]').content = currentTheme === 'light' ? '#f5f7f4' : '#070b0e';
+  updateThemeButtonLabel();
+  universe?.setTheme(currentTheme);
   if (persist) {
-    try { localStorage.setItem('harness-theme', theme); } catch {}
+    try { localStorage.setItem('harness-theme-v2', currentTheme); } catch {}
   }
 }
 
-let initialTheme = 'dark';
+let initialTheme = 'light';
 try {
-  const savedTheme = localStorage.getItem('harness-theme');
-  if (['light', 'neutral', 'dark'].includes(savedTheme)) initialTheme = savedTheme;
+  const savedTheme = localStorage.getItem('harness-theme-v2');
+  if (savedTheme === 'light' || savedTheme === 'dark') initialTheme = savedTheme;
 } catch {}
 setTheme(initialTheme, false);
 
 function renderDetail(item) {
+  const lang = getLang();
+  const t = uiText[lang];
+  const labels = statLabels[lang];
   const stats = item.stats.map((value, index) => `
     <div class="stat-row">
-      <span>${statLabels[index]}</span>
+      <span>${labels[index]}</span>
       <div class="stat-track"><i style="--value: ${value}%"></i></div>
       <output>${value}</output>
     </div>
   `).join('');
   detailContent.innerHTML = `
     <p class="detail-code">${item.code}</p>
-    <h2>${item.name}</h2>
+    <h2>${pick(item.name, item.nameEn)}</h2>
     <p class="detail-english">${item.english}</p>
-    <p class="detail-summary">${item.summary}</p>
-    <p class="metaphor">${item.metaphor}</p>
+    <p class="detail-summary">${pick(item.summary, item.summaryEn)}</p>
+    <p class="metaphor">${pick(item.metaphor, item.metaphorEn)}</p>
     <div class="flow-explanation">
-      <p class="section-label">HOW TO READ THE MACHINE / 看懂装置</p>
-      <p>${item.flow}</p>
+      <p class="section-label">${t.readMachineLabel}</p>
+      <p>${pick(item.flow, item.flowEn)}</p>
     </div>
     <div class="stat-list">${stats}</div>
     <dl class="detail-facts">
-      <div><dt>适合</dt><dd>${item.best}</dd></div>
-      <div><dt>代价</dt><dd>${item.tradeoff}</dd></div>
-      <div><dt>识别</dt><dd>${item.signal}</dd></div>
+      <div><dt>${t.factBest}</dt><dd>${pick(item.best, item.bestEn)}</dd></div>
+      <div><dt>${t.factTradeoff}</dt><dd>${pick(item.tradeoff, item.tradeoffEn)}</dd></div>
+      <div><dt>${t.factSignal}</dt><dd>${pick(item.signal, item.signalEn)}</dd></div>
     </dl>
     <div class="detail-footer">
-      <button data-step="-1">← 上一种</button>
+      <button data-step="-1">${t.prevParadigm}</button>
       <span>${String(selectedIndex + 1).padStart(2, '0')} / 07</span>
-      <button data-step="1">下一种 →</button>
+      <button data-step="1">${t.nextParadigm}</button>
     </div>
   `;
+}
+
+function updateDocumentTitle() {
+  const t = uiText[getLang()];
+  if (currentSection === 'paradigms' && selectedIndex >= 0) {
+    const item = paradigms[selectedIndex];
+    document.title = `${pick(item.name, item.nameEn)} · Harness-Jack`;
+  } else if (currentSection !== 'paradigms') {
+    const navMap = {
+      models: t.navModels,
+      tools: t.navTools,
+      benchmarks: t.navBenchmarks,
+      ecosystem: t.navEcosystem,
+      papers: t.navPapers,
+    };
+    document.title = `${navMap[currentSection]} · Harness-Jack`;
+  } else {
+    document.title = t.siteTitle;
+  }
+}
+
+function applyStaticUiLanguage() {
+  const lang = getLang();
+  const t = uiText[lang];
+  langButtons.forEach((btn) => {
+    const active = btn.dataset.langValue === lang;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-pressed', String(active));
+  });
+
+  document.querySelector('#brand-sub').textContent = t.brandSub;
+  document.querySelector('[data-section="paradigms"]').textContent = t.navParadigms;
+  document.querySelector('[data-section="models"]').textContent = t.navModels;
+  document.querySelector('[data-section="tools"]').textContent = t.navTools;
+  document.querySelector('[data-section="benchmarks"]').textContent = t.navBenchmarks;
+  document.querySelector('[data-section="ecosystem"]').textContent = t.navEcosystem;
+  document.querySelector('[data-section="papers"]').textContent = t.navPapers;
+
+  updateThemeButtonLabel();
+
+  const helpBtn = document.querySelector('#help-button');
+  helpBtn.title = t.helpTitleAttr;
+  helpBtn.setAttribute('aria-label', t.helpTitleAttr);
+
+  document.querySelector('#hero-eyebrow').textContent = t.heroEyebrow;
+  document.querySelector('#hero-title').innerHTML = t.heroTitle;
+  document.querySelector('#hero-subtitle').textContent = t.heroSubtitle;
+  document.querySelector('#hero-cta').textContent = t.heroCta;
+
+  document.querySelector('#help-eyebrow').textContent = t.helpEyebrow;
+  document.querySelector('#help-title').textContent = t.helpHeading;
+  document.querySelector('#help-grid').innerHTML = t.helpItems
+    .map(([k, desc]) => `<div><kbd>${k}</kbd><p>${desc}</p></div>`)
+    .join('');
+  document.querySelector('#help-note').textContent = t.helpNote;
+
+  if (selectedIndex >= 0) renderDetail(paradigms[selectedIndex]);
+  universe?.setLang(lang);
+  updatePlayControl();
+  updateDocumentTitle();
 }
 
 function selectParadigm(id) {
@@ -80,7 +184,7 @@ function selectParadigm(id) {
   detailPanel.setAttribute('aria-hidden', 'false');
   renderDetail(item);
   universe?.focus(id);
-  document.title = `${item.name} · Agent Harness`;
+  updateDocumentTitle();
 }
 
 function showOverview() {
@@ -88,7 +192,7 @@ function showOverview() {
   app.classList.remove('is-focused');
   detailPanel.setAttribute('aria-hidden', 'true');
   universe?.overview();
-  document.title = 'Agent Harness · 七种范式控制舱';
+  updateDocumentTitle();
 }
 
 function stepParadigm(direction) {
@@ -99,10 +203,11 @@ function stepParadigm(direction) {
 }
 
 function updatePlayControl() {
+  const t = uiText[getLang()];
   const playing = universe?.playing ?? false;
   document.querySelector('#pause-icon').hidden = !playing;
   document.querySelector('#play-icon').hidden = playing;
-  playButton.setAttribute('aria-label', playing ? '暂停动画' : '继续动画');
+  playButton.setAttribute('aria-label', playing ? t.pauseLabel : t.playLabel);
   document.querySelector('#play-state').textContent = playing ? 'LIVE SIMULATION' : 'SIMULATION PAUSED';
 }
 
@@ -113,30 +218,41 @@ function togglePlaying() {
 }
 
 function showSection(section) {
+  manualPage.close();
   if (section === currentSection) {
     if (section === 'paradigms') showOverview();
     return;
   }
   toolsExplorer.closeDetail();
+  atlasModules.clearActive();
   showOverview();
-  const showTools = section === 'tools';
-  if (showTools) resumePlaying = universe?.playing ?? false;
+
+  const leavingParadigms = currentSection === 'paradigms' && section !== 'paradigms';
+  if (leavingParadigms) resumePlaying = universe?.playing ?? false;
+
   currentSection = section;
-  app.classList.toggle('is-tools', showTools);
-  toolsView.hidden = !showTools;
-  document.querySelector('#intro').hidden = showTools;
-  document.querySelector('.view-controls').hidden = showTools;
-  document.querySelector('#scene').setAttribute('aria-hidden', String(showTools));
+  const isParadigms = section === 'paradigms';
+  app.classList.toggle('is-tools', !isParadigms);
+  Object.entries(sectionViews).forEach(([key, viewEl]) => {
+    const active = key === section;
+    viewEl.hidden = !active;
+    if (active) viewEl.scrollTop = 0;
+  });
+
+  document.querySelector('#intro').hidden = !isParadigms;
+  document.querySelector('.view-controls').hidden = !isParadigms;
+  document.querySelector('#scene').setAttribute('aria-hidden', String(!isParadigms));
+
   sectionButtons.forEach((button) => {
     const active = button.dataset.section === section;
     button.classList.toggle('active', active);
     button.setAttribute('aria-pressed', String(active));
   });
-  universe?.setActive(!showTools);
-  universe?.setPlaying(showTools ? false : resumePlaying);
+
+  universe?.setActive(isParadigms);
+  universe?.setPlaying(isParadigms ? resumePlaying : false);
   updatePlayControl();
-  toolsView.scrollTop = 0;
-  document.title = showTools ? '桌面智能体工具 · Agent Harness' : 'Agent Harness · 七种范式控制舱';
+  updateDocumentTitle();
 }
 
 function openHelp() {
@@ -151,15 +267,20 @@ function closeHelp() {
 
 document.querySelector('#brand-home').addEventListener('click', (event) => {
   event.preventDefault();
-  if (currentSection === 'tools') showSection('paradigms');
+  if (currentSection !== 'paradigms') showSection('paradigms');
   else showOverview();
 });
 sectionButtons.forEach((button) => {
   button.addEventListener('click', () => showSection(button.dataset.section));
 });
-themeButtons.forEach((button) => {
-  button.addEventListener('click', () => setTheme(button.dataset.themeValue));
+themeToggle.addEventListener('click', () => {
+  setTheme(currentTheme === 'light' ? 'dark' : 'light');
 });
+langButtons.forEach((button) => {
+  button.addEventListener('click', () => setLang(button.dataset.langValue));
+});
+onLangChange(applyStaticUiLanguage);
+
 document.querySelector('#close-detail').addEventListener('click', showOverview);
 document.querySelector('#start-button').addEventListener('click', () => selectParadigm(paradigms[0].id));
 playButton.addEventListener('click', togglePlaying);
@@ -178,23 +299,25 @@ document.querySelectorAll('[data-speed]').forEach((button) => {
     document.querySelectorAll('[data-speed]').forEach((item) => item.classList.toggle('active', item === button));
   });
 });
+
 document.addEventListener('keydown', (event) => {
   if (event.key === 'Escape') {
+    if (manualPage.close()) return;
     if (!helpModal.hidden) closeHelp();
-    else if (toolsExplorer.closeDetail()) return;
-    else if (currentSection === 'tools') showSection('paradigms');
+    else if (toolsExplorer.closeDetail()) atlasModules.clearActive();
+    else if (currentSection !== 'paradigms') showSection('paradigms');
     else showOverview();
     return;
   }
-  if (!helpModal.hidden || toolsExplorer.isDetailOpen) return;
+  if (manualPage.isOpen || !helpModal.hidden || toolsExplorer.isDetailOpen) return;
   if (event.target.matches('input, textarea')) return;
   if (event.key === 'Home') {
     event.preventDefault();
-    if (currentSection === 'tools') showSection('paradigms');
+    if (currentSection !== 'paradigms') showSection('paradigms');
     else showOverview();
     return;
   }
-  if (currentSection === 'tools') return;
+  if (currentSection !== 'paradigms') return;
   if (event.code === 'Space') {
     event.preventDefault();
     togglePlaying();
@@ -208,9 +331,10 @@ document.addEventListener('keydown', (event) => {
 try {
   universe = createUniverse(document.querySelector('#scene'), paradigms, selectParadigm);
   universe.setTheme(initialTheme);
+  setLang(getLang(), false);
   updatePlayControl();
   document.querySelector('#loading').classList.add('done');
-  setTimeout(() => { document.querySelector('#loading').hidden = true; }, 650);
+  setTimeout(() => { document.querySelector('#loading').hidden = true; }, 550);
 } catch (error) {
   document.querySelector('#loading').hidden = true;
   const message = document.querySelector('#error-message');

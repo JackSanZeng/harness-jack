@@ -14,13 +14,18 @@
 
 ```text
 harness-jack/
-├── index.html       # Interactive 3D Agent Harness Cockpit entry
+├── DESIGN.md        # Visual & Interaction Design Specification
+├── index.html       # Harness-Jack Architecture & Ecosystem Workbench entry
+├── public/
+│   ├── logos/       # Official vector brand icons for all 16 tools
+│   └── previews/    # Drop-in 16:10 output preview slots for GitHub skills
 ├── src/
-│   ├── data/        # 7 Harness paradigms & Agent tools directory (CLI / versions / OSS)
-│   ├── scene/       # Three.js 3D mechanical models, materials & multi-theme lighting
-│   ├── main.js      # App state, navigation & theme controller
+│   ├── data/        # Paradigms, benchmarks, tools + X voices, skills, papers & i18n
+│   ├── scene/       # Three.js 3D mechanical models & Dark/Studio-Light PBR themes
+│   ├── main.js      # App state, 5-section router, language & theme controller
 │   ├── tools.js     # Tools explorer, search & detail drawer
-│   └── style.css    # Dark / Neutral / Studio-Light theme system
+│   ├── atlas.js     # Benchmarks, Skills Ecosystem & Research Papers modules
+│   └── style.css    # Dual independent Cockpit-Dark & Studio-Light styles
 ├── README.md        # Project overview & index (Chinese)
 └── README.en.md     # Project overview & index (English)
 ```

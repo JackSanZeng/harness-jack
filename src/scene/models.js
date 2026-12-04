@@ -143,9 +143,9 @@ function planExecute(color) {
   const routePacket = new THREE.Mesh(new THREE.SphereGeometry(0.065, 12, 8), glowMaterial('#e7ecec', 2.2));
   group.add(routePacket);
 
-  const planLabel = makeAnnotation('规划球 · 航线起点', '01 / GENERATE PLAN');
+  const planLabel = makeAnnotation('规划球 · 航线起点', '01 / GENERATE PLAN', '', 'planStart');
   planLabel.position.copy(start).add(new THREE.Vector3(-0.1, 0.62, 0));
-  const replanLabel = makeAnnotation('遇到约束 · 重新规划', '02 / REPLAN & DETOUR');
+  const replanLabel = makeAnnotation('遇到约束 · 重新规划', '02 / REPLAN & DETOUR', '', 'planDetour');
   replanLabel.position.set(0.35, 1.32, -0.75);
   group.add(planLabel, replanLabel);
 
@@ -294,9 +294,9 @@ function orchestrator(color) {
     updates.push(addPacket(group, inbound, '#e7ecec', { speed: 0.19, offset: i * 0.13 + 0.5, size: 0.043 }));
   }
 
-  const commandLabel = makeAnnotation('主控 · 动态分派', 'ORCHESTRATOR / TASK QUEUE');
+  const commandLabel = makeAnnotation('主控 · 动态分派', 'ORCHESTRATOR / TASK QUEUE', '', 'orchLead');
   commandLabel.position.set(0, 1.83, 0);
-  const workerLabel = makeAnnotation('并行执行 · 结果回收', '5 WORKERS / BIDIRECTIONAL FLOW');
+  const workerLabel = makeAnnotation('并行执行 · 结果回收', '5 WORKERS / BIDIRECTIONAL FLOW', '', 'orchWorkers');
   workerLabel.position.set(0, 0.15, 1.62);
   group.add(commandLabel, workerLabel);
 

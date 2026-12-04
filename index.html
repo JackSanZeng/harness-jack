@@ -3,40 +3,54 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#070b0e" />
-    <meta name="description" content="一个可交互的 Three.js 3D 控制舱，用七座动态机械装置解释 Agent Harness 的七种常见范式。" />
-    <title>Agent Harness · 七种范式控制舱</title>
+    <meta name="theme-color" content="#f5f7f4" />
+    <meta name="description" content="Harness-Jack：用 3D 动态装置解析七种 Agent Harness 范式，沉淀模型乐园、工具平台与开发框架、一句话测试集、GitHub 技能生态与学术论文。" />
+    <title>Harness-Jack · 智能体架构与模型工作台</title>
+    <link rel="icon" type="image/svg+xml" href="/brand/harness-jack-logo.svg" />
     <link rel="preconnect" href="https://miaoda.feishu.cn" />
-    <link href="https://miaoda.feishu.cn/fonts/css2?family=Barlow+Semi+Condensed:wght@500;600;700&family=Noto+Sans+SC:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <link href="https://miaoda.feishu.cn/fonts/css2?family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400&family=Noto+Sans+SC:wght@300;400;500;600&family=Noto+Serif+SC:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
   </head>
   <body>
-    <main id="app" data-screen-label="Agent Harness 七种范式控制舱">
+    <main id="app" data-theme="light" data-screen-label="Harness-Jack 智能体架构工作台">
       <div id="scene" aria-label="可旋转和缩放的七种 Agent Harness 三维模型"></div>
       <div class="vignette" aria-hidden="true"></div>
+
       <header class="topbar">
-        <a class="brand" href="#" id="brand-home" aria-label="返回七种范式总览">
-          <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
-          <span><strong>HARNESS</strong></span>
+        <a class="brand" href="#" id="brand-home" aria-label="返回 Harness-Jack 七种范式总览">
+          <img class="brand-emblem" src="/brand/harness-jack-logo.svg" alt="" aria-hidden="true" />
+          <span>
+            <strong>HARNESS<em>-JACK</em></strong>
+            <small id="brand-sub">ARCHITECTURE &amp; ATLAS</small>
+          </span>
         </a>
-        <nav class="section-nav" aria-label="内容栏目">
+        <nav class="section-nav" aria-label="核心栏目">
           <button class="active" data-section="paradigms" aria-pressed="true">范式</button>
+          <button data-section="models" aria-pressed="false">模型</button>
           <button data-section="tools" aria-pressed="false">工具</button>
+          <button data-section="benchmarks" aria-pressed="false">样例</button>
+          <button data-section="ecosystem" aria-pressed="false">生态</button>
+          <button data-section="papers" aria-pressed="false">论文</button>
         </nav>
         <div class="header-actions">
-          <div class="theme-switch" role="group" aria-label="界面主题">
-            <button data-theme-value="light" aria-label="浅色主题" aria-pressed="false" title="浅色">明</button>
-            <button data-theme-value="neutral" aria-label="中性主题" aria-pressed="false" title="中性">中</button>
-            <button class="active" data-theme-value="dark" aria-label="深色主题" aria-pressed="true" title="深色">暗</button>
+          <div class="pill-switch lang-switch" role="group" aria-label="语言切换">
+            <button class="active" data-lang-value="zh" aria-pressed="true" title="中文">中</button>
+            <button data-lang-value="en" aria-pressed="false" title="English">EN</button>
           </div>
-          <button class="icon-button" id="help-button" aria-label="查看操作指南" title="操作指南">
+          <button class="icon-button theme-toggle-btn" id="theme-toggle" aria-label="切换为深色控制舱主题" title="切换为深色控制舱主题">
+            <svg id="theme-icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.8A8.5 8.5 0 1 1 11.2 3a6.8 6.8 0 0 0 9.8 9.8Z"></path></svg>
+            <svg id="theme-icon-sun" viewBox="0 0 24 24" aria-hidden="true" hidden><circle cx="12" cy="12" r="4.2"></circle><path d="M12 2.5v2.2M12 19.3v2.2M4.9 4.9l1.6 1.6M17.5 17.5l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.9 19.1l1.6-1.6M17.5 6.5l1.6-1.6"></path></svg>
+          </button>
+          <button class="icon-button" id="help-button" aria-label="查看操作指南" title="查看操作指南">
             <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M9.8 9a2.3 2.3 0 0 1 4.4 1c0 1.8-2.2 2-2.2 3.5"></path><path d="M12 17h.01"></path></svg>
           </button>
         </div>
       </header>
 
       <section class="intro" id="intro" aria-labelledby="hero-title">
+        <p class="eyebrow"><span aria-hidden="true"></span><b id="hero-eyebrow">SEVEN RUNTIME PARADIGMS</b></p>
         <h1 id="hero-title">智能体如何<br /><em>真正开始工作</em></h1>
-        <button id="start-button" class="primary-button">开始探索<span>→</span></button>
+        <p id="hero-subtitle">用七座可观察的 3D 动态装置拆解 Agent Harness 运行机理，整合模型乐园、工具平台、测试集与前沿论文。</p>
+        <button id="start-button" class="primary-button"><b id="hero-cta">探索七种范式</b><span>→</span></button>
       </section>
 
       <aside id="detail-panel" class="detail-panel" aria-live="polite" aria-hidden="true">
@@ -57,35 +71,132 @@
         </div>
       </div>
 
-      <section id="tools-view" class="tools-view" aria-labelledby="tools-title" hidden>
+      <section id="models-view" class="tools-view atlas-view" aria-labelledby="models-title" hidden>
         <div class="tools-shell">
           <header class="tools-header">
-            <div>
-              <p class="tools-kicker">AGENT HARNESS DIRECTORY</p>
-              <h1 id="tools-title">工具<span>图谱</span></h1>
+            <div class="atlas-heading">
+              <p class="tools-kicker" id="models-kicker">FRONTIER MODEL PLAYGROUND</p>
+              <h1 id="models-title"><b id="models-title-main">模型</b><span id="models-title-accent">乐园</span></h1>
+              <p class="atlas-lead" id="models-subtitle"></p>
             </div>
-            <label class="tool-search">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6"></circle><path d="m16 16 4 4"></path></svg>
-              <input id="tool-search" type="search" placeholder="搜索工具 / CLI / 分类" autocomplete="off" aria-label="搜索工具" />
-            </label>
           </header>
           <div class="tools-toolbar">
-            <div class="tool-filters" role="group" aria-label="工具分类">
-              <button class="active" data-category="all" aria-pressed="true">全部</button>
-              <button data-category="coding" aria-pressed="false">Coding</button>
-              <button data-category="office" aria-pressed="false">办公</button>
-              <button data-category="personal" aria-pressed="false">Personal Agent</button>
+            <div id="models-filters" class="tool-filters" role="group" aria-label="模型分类"></div>
+            <p id="models-count" class="atlas-count" aria-live="polite"></p>
+          </div>
+          <div id="models-grid" class="models-grid"></div>
+        </div>
+      </section>
+
+      <section id="tools-view" class="tools-view atlas-view" aria-labelledby="tools-title" hidden>
+        <div class="tools-shell">
+          <header class="tools-header">
+            <div class="atlas-heading">
+              <p class="tools-kicker" id="tools-kicker">TOOLS · PLATFORMS · FRAMEWORKS</p>
+              <h1 id="tools-title"><b id="tools-title-main">工具</b><span id="tools-title-accent">图谱</span></h1>
             </div>
-            <p id="tool-count" aria-live="polite"></p>
+            <div class="tools-header-right">
+              <button type="button" class="manual-launch-btn" id="open-manual-global">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 9 3 3-3 3M13 15h4"></path><rect x="3" y="4" width="18" height="16" rx="3"></rect></svg>
+                <span id="open-manual-label">CLI &amp; 快捷键手册</span>
+              </button>
+              <label class="tool-search">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6"></circle><path d="m16 16 4 4"></path></svg>
+                <input id="tool-search" type="search" placeholder="搜索工具、平台、框架、模型或 @人物..." autocomplete="off" aria-label="搜索工具" />
+              </label>
+            </div>
+          </header>
+          <div class="tools-toolbar">
+            <div id="tool-filters" class="tool-filters" role="group" aria-label="工具分类"></div>
+            <p id="tool-count" class="atlas-count" aria-live="polite"></p>
           </div>
           <div id="tool-grid" class="tool-grid"></div>
-          <p id="tool-empty" class="tool-empty" hidden>没有匹配的工具</p>
+          <p id="tool-empty" class="tool-empty" hidden>没有匹配的工具或框架</p>
+        </div>
+      </section>
+
+      <section id="benchmarks-view" class="tools-view atlas-view" aria-labelledby="bench-title" hidden>
+        <div class="tools-shell">
+          <header class="tools-header">
+            <div class="atlas-heading">
+              <p class="tools-kicker" id="bench-kicker">ONE-SENTENCE HARNESS BENCHMARKS</p>
+              <h1 id="bench-title"><b id="bench-title-main">测试</b><span id="bench-title-accent">样例</span></h1>
+              <p class="atlas-lead" id="bench-subtitle"></p>
+            </div>
+          </header>
+          <div class="tools-toolbar">
+            <div id="bench-filters" class="tool-filters" role="group" aria-label="样例分类"></div>
+            <p id="bench-count" class="atlas-count" aria-live="polite"></p>
+          </div>
+          <div id="bench-grid" class="bench-grid"></div>
+        </div>
+      </section>
+
+      <section id="ecosystem-view" class="tools-view atlas-view" aria-labelledby="eco-title" hidden>
+        <div class="tools-shell">
+          <header class="tools-header">
+            <div class="atlas-heading">
+              <p class="tools-kicker" id="eco-kicker">PRACTICAL GITHUB AGENT SKILLS</p>
+              <h1 id="eco-title"><b id="eco-title-main">技能</b><span id="eco-title-accent">生态</span></h1>
+              <p class="atlas-lead" id="eco-subtitle"></p>
+            </div>
+          </header>
+          <div class="tools-toolbar">
+            <div id="eco-filters" class="tool-filters" role="group" aria-label="技能分类"></div>
+            <p id="eco-count" class="atlas-count" aria-live="polite"></p>
+          </div>
+          <div id="eco-grid" class="eco-grid"></div>
+        </div>
+      </section>
+
+      <section id="papers-view" class="tools-view atlas-view" aria-labelledby="papers-title" hidden>
+        <div class="tools-shell">
+          <header class="tools-header">
+            <div class="atlas-heading">
+              <p class="tools-kicker" id="papers-kicker">FOUNDATIONAL &amp; HARNESS LITERATURE</p>
+              <h1 id="papers-title"><b id="papers-title-main">学术</b><span id="papers-title-accent">论文</span></h1>
+              <p class="atlas-lead" id="papers-subtitle"></p>
+            </div>
+          </header>
+          <div class="tools-toolbar">
+            <div id="papers-filters" class="tool-filters" role="group" aria-label="论文分类"></div>
+            <p id="papers-count" class="atlas-count" aria-live="polite"></p>
+          </div>
+          <div id="papers-grid" class="papers-grid"></div>
+        </div>
+      </section>
+
+      <!-- Standalone Full-Page CLI & Cross-Platform Shortcuts Reference -->
+      <section id="manual-page" class="manual-page" aria-labelledby="manual-heading" hidden>
+        <div class="manual-shell">
+          <header class="manual-topbar">
+            <button type="button" class="manual-back-btn" id="close-manual">
+              <span aria-hidden="true">←</span>
+              <b id="manual-back-label">返回工具图谱</b>
+            </button>
+            <div class="manual-topbar-center">
+              <p id="manual-kicker">CLI COMMANDS &amp; CROSS-PLATFORM SHORTCUTS</p>
+              <h2 id="manual-heading">命令行与全平台快捷键手册</h2>
+            </div>
+            <div class="pill-switch manual-os-switch" id="manual-os-switch" role="group" aria-label="平台筛选">
+              <button class="active" data-os="all" aria-pressed="true">全部</button>
+              <button data-os="mac" aria-pressed="false">macOS</button>
+              <button data-os="win" aria-pressed="false">Win / Linux</button>
+            </div>
+          </header>
+          <div class="manual-body">
+            <aside class="manual-sidebar">
+              <input id="manual-search" type="search" placeholder="筛选工具..." autocomplete="off" />
+              <div id="manual-tool-list" class="manual-tool-list"></div>
+            </aside>
+            <div id="manual-content" class="manual-content"></div>
+          </div>
         </div>
       </section>
 
       <div id="tool-modal" class="tool-modal" role="dialog" aria-modal="true" aria-labelledby="tool-detail-title" hidden>
         <article class="tool-detail-card">
-          <button id="close-tool" class="icon-button" aria-label="关闭工具详情"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"></path></svg></button>
+          <button id="close-tool" class="icon-button" aria-label="关闭详情"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"></path></svg></button>
           <div id="tool-detail-content"></div>
         </article>
       </div>
@@ -93,21 +204,17 @@
       <div id="help-modal" class="help-modal" role="dialog" aria-modal="true" aria-labelledby="help-title" hidden>
         <div class="help-card">
           <button id="close-help" class="icon-button" aria-label="关闭操作指南"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"></path></svg></button>
-          <p class="eyebrow">NAVIGATION MANUAL</p>
-          <h2 id="help-title">把抽象架构，看成机器。</h2>
-          <div class="help-grid">
-            <div><kbd>拖动</kbd><p>围绕装置旋转视角</p></div>
-            <div><kbd>滚轮</kbd><p>靠近查看结构细节</p></div>
-            <div><kbd>← →</kbd><p>切换七种范式</p></div>
-            <div><kbd>Space</kbd><p>暂停或继续数据流</p></div>
-            <div><kbd>Home</kbd><p>从任意详情返回全景</p></div>
-            <div><kbd>Esc</kbd><p>关闭指南或返回全景</p></div>
-            <div><kbd>点击</kbd><p>聚焦装置并打开解说</p></div>
-          </div>
-          <p class="help-note">中心为共享运行时。选择装置，查看它如何决策、反馈与停止。</p>
+          <p class="eyebrow" id="help-eyebrow">NAVIGATION MANUAL</p>
+          <h2 id="help-title">简单、实用、可观察的架构工作台。</h2>
+          <div class="help-grid" id="help-grid"></div>
+          <p class="help-note" id="help-note"></p>
         </div>
       </div>
-      <div id="loading" class="loading"><span></span><p>正在启动系统星图</p></div>
+
+      <div id="loading" class="loading">
+        <img class="loading-emblem" src="/brand/harness-jack-logo.svg" alt="" />
+        <p>HARNESS-JACK</p>
+      </div>
       <div id="error-message" class="error-message" hidden></div>
     </main>
     <script type="module" src="/src/main.js"></script>

@@ -14,13 +14,18 @@ Jack 的 **Harness 工具箱**，用于记录、整理和沉淀日常接触与�
 
 ```text
 harness-jack/
-├── index.html       # Agent Harness 七种范式 3D 控制舱入口
+├── DESIGN.md        # 视觉与交互设计规范（简单 · 实用 · 高级感）
+├── index.html       # Harness-Jack 智能体架构与生态工作台入口
+├── public/
+│   ├── logos/       # 16 款智能体官方品牌矢量图标
+│   └── previews/    # GitHub 技能生态实测效果图展位目录
 ├── src/
-│   ├── data/        # 七种范式定义与智能体工具图谱数据（含命令行 / 版本 / 开源链接）
-│   ├── scene/       # Three.js 三维装置建模、PBR 材质与多主题光影
-│   ├── main.js      # 应用主逻辑、栏目切换与主题控制
-│   ├── tools.js     # 工具图谱检索、分类筛选与详情抽屉
-│   └── style.css    # 暗 / 中 / 浅三套独立视觉主题样式
+│   ├── data/        # 范式 / 测试样例 / 工具与 X 人物 / 技能生态 / 学术论文 / 双语词典
+│   ├── scene/       # Three.js 三维装置建模、PBR 材质与明暗双主题光影
+│   ├── main.js      # 应用主逻辑、五栏目路由与双语/主题控制
+│   ├── tools.js     # 工具图谱检索与详情抽屉
+│   ├── atlas.js     # 测试样例、技能生态与学术论文交互控制
+│   └── style.css    # 明 / 暗两套独立视觉主题样式
 ├── README.md        # 项目介绍与索引（中文）
 └── README.en.md     # Project overview & index (English)
 ```

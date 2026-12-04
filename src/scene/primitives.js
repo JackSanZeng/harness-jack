@@ -219,9 +219,10 @@ export function makePedestal(color) {
   return { group, base };
 }
 
-export function makeAnnotation(title, subtitle, className = '') {
+export function makeAnnotation(title, subtitle, className = '', i18nKey = '') {
   const element = document.createElement('div');
   element.className = `model-tag ${className}`.trim();
+  if (i18nKey) element.dataset.i18nAnnotation = i18nKey;
   element.innerHTML = `<strong>${title}</strong>${subtitle ? `<small>${subtitle}</small>` : ''}`;
   const label = new CSS2DObject(element);
   label.userData.annotationElement = element;

@@ -8,9 +8,10 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { buildParadigmModel } from './models.js';
 import { addPacket, darkMetal, makeAnnotation, makeCore, makePedestal, makeRing, makeTrack } from './primitives.js';
+import { sceneAnnotations } from '../data/paradigms.js';
 
-const OVERVIEW_POSITION = new THREE.Vector3(0, 13.2, 19.2);
-const OVERVIEW_TARGET = new THREE.Vector3(0, 0.2, 0);
+const OVERVIEW_POSITION = new THREE.Vector3(-3.8, 11.4, 16.6);
+const OVERVIEW_TARGET = new THREE.Vector3(-3.8, 0.1, 0);
 
 function createStars() {
   const count = 1100;
@@ -143,7 +144,7 @@ function createCenterpiece() {
     satellites.add(satellite);
   });
   group.add(satellites);
-  const label = makeAnnotation('共享运行时', '目标 · 上下文 · 记忆 · 状态', 'runtime-tag');
+  const label = makeAnnotation('共享运行时', '目标 · 上下文 · 记忆 · 状态', 'runtime-tag', 'runtime');
   label.position.set(0, 2.05, 0);
   group.add(label);
   return {
@@ -267,7 +268,7 @@ export function createUniverse(container, paradigms, onSelect) {
     label.position.set(0, -0.25, 0);
     pod.add(label);
     scene.add(pod);
-    pods.set(item.id, { group: pod, model, labelElement, annotations, angle, scaleTarget: 1 });
+    pods.set(item.id, { item, group: pod, model, labelElement, annotations, angle, scaleTarget: 1 });
     clickTargets.push(pod);
   });
 
@@ -349,14 +350,15 @@ export function createUniverse(container, paradigms, onSelect) {
   }
 
   function getOverviewPose() {
-    if (window.innerWidth < 860) {
-      return { position: new THREE.Vector3(0, 36, 47), target: new THREE.Vector3(0, 0.4, 0) };
+    if (window.innerWidth < 920) {
+      return { position: new THREE.Vector3(0, 32, 42), target: new THREE.Vector3(0, 0.4, 0) };
     }
     const aspect = container.clientWidth / container.clientHeight;
-    const fit = Math.max(1, 1.5 / aspect);
+    const fit = Math.max(1, 1.55 / aspect);
+    const shiftX = -3.8 * Math.min(1.15, aspect / 1.55);
     return {
-      position: OVERVIEW_POSITION.clone().multiplyScalar(fit),
-      target: OVERVIEW_TARGET.clone(),
+      position: new THREE.Vector3(shiftX, OVERVIEW_POSITION.y * fit, OVERVIEW_POSITION.z * fit),
+      target: new THREE.Vector3(shiftX, OVERVIEW_TARGET.y, 0),
     };
   }
 
@@ -526,7 +528,7 @@ export function createUniverse(container, paradigms, onSelect) {
       bloomScale = 0;
       linkBaseOpacity = 0.26;
     } else {
-      const background = theme === 'neutral' ? '#171a19' : '#070b0e';
+      const background = '#070b0e';
       scene.background = new THREE.Color(background);
       darkFog.color.set(background);
       darkFog.density = 0.021;
@@ -534,7 +536,7 @@ export function createUniverse(container, paradigms, onSelect) {
       scene.environment = null;
       ground.userData.darkDisk.visible = true;
       ground.userData.lightDisk.visible = false;
-      ground.userData.darkDisk.material.color.set(theme === 'neutral' ? '#141817' : '#070c11');
+      ground.userData.darkDisk.material.color.set('#070c11');
       hemiLight.color.set('#8ed9e8');
       hemiLight.groundColor.set('#071018');
       hemiLight.intensity = 1.1;
@@ -547,6 +549,19 @@ export function createUniverse(container, paradigms, onSelect) {
       bloomScale = 1;
       linkBaseOpacity = 0.1;
     }
+  }
+
+  function setLang(lang) {
+    pods.forEach((entry) => {
+      const shortText = lang === 'en' && entry.item.shortEn ? entry.item.shortEn : entry.item.short;
+      entry.labelElement.innerHTML = `<strong>${shortText}</strong>`;
+    });
+    labelRenderer.domElement.querySelectorAll('[data-i18n-annotation]').forEach((el) => {
+      const key = el.dataset.i18nAnnotation;
+      const pair = sceneAnnotations[key]?.[lang];
+      if (!pair) return;
+      el.innerHTML = `<strong>${pair[0]}</strong>${pair[1] ? `<small>${pair[1]}</small>` : ''}`;
+    });
   }
 
   function resize() {
@@ -635,6 +650,7 @@ export function createUniverse(container, paradigms, onSelect) {
     setPlaying(value) { playing = value; },
     setActive(value) { active = value; },
     setTheme,
+    setLang,
     setSpeed(value) { speed = value; },
     get playing() { return playing; },
     get selectedId() { return selectedId; },
