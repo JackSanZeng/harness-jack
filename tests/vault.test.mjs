@@ -1,0 +1,82 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createVault } from '../src/vault.js';
+
+function createMemoryStorage() {
+  const map = new Map();
+  return {
+    getItem: (k) => (map.has(k) ? map.get(k) : null),
+    setItem: (k, v) => { map.set(k, String(v)); },
+    removeItem: (k) => { map.delete(k); },
+  };
+}
+
+test('vault stores, isolates, exports/imports, and clears visitor credentials', () => {
+  const storage = createMemoryStorage();
+  const vault = createVault({ storage, fetchImpl: async () => new Response('{}', { status: 200 }) });
+
+  vault.saveKey('deepseek', { apiKey: 'sk-ds-111', region: 'global' });
+  vault.saveKey('kimi', { apiKey: 'sk-kimi-222', region: 'intl', customModel: 'kimi-k2-0905-preview' });
+
+  assert.equal(vault.getCredential('deepseek').apiKey, 'sk-ds-111');
+  assert.equal(vault.getCredential('kimi').region, 'intl');
+  assert.equal(vault.getCredential('kimi').customModel, 'kimi-k2-0905-preview');
+
+  vault.recordChatUsage('claude', {
+    promptTokens: 120,
+    completionTokens: 80,
+    rateLimit: { requestsRemaining: 42, tokensRemaining: 20000 },
+  });
+  const claudeCred = vault.getCredential('claude');
+  assert.equal(claudeCred.usageLedger.promptTokens, 120);
+  assert.equal(claudeCred.usageLedger.completionTokens, 80);
+  assert.equal(claudeCred.usageLedger.requests, 1);
+  assert.equal(claudeCred.usageLedger.lastRateLimit.requestsRemaining, 42);
+
+  const exported = vault.exportVaultJson();
+  vault.clearAll();
+  assert.equal(vault.getCredential('deepseek'), null);
+  assert.equal(vault.getSummary().connectedCount, 0);
+
+  vault.importVaultJson(exported);
+  assert.equal(vault.getCredential('deepseek').apiKey, 'sk-ds-111');
+  assert.equal(vault.getCredential('kimi').region, 'intl');
+});
+
+test('vault refreshes quota via /api/quota and handles PKCE OAuth edge cases cleanly', async () => {
+  const storage = createMemoryStorage();
+  let replacedUrl = null;
+  const mockWin = {
+    location: { href: 'http://localhost:4173/?code=oauth_code_99', search: '?code=oauth_code_99', pathname: '/', origin: 'http://localhost:4173' },
+    history: { replaceState: (_s, _t, u) => { replacedUrl = u; } },
+  };
+
+  const mockFetch = async (url, init) => {
+    if (url === '/api/oauth/openrouter/exchange') {
+      const body = JSON.parse(init.body);
+      assert.equal(body.code, 'oauth_code_99');
+      assert.equal(body.code_verifier, 'stored-verifier-xyz');
+      return new Response(JSON.stringify({ ok: true, key: 'sk-or-oauth-real' }), { status: 200 });
+    }
+    if (url === '/api/quota') {
+      return new Response(JSON.stringify({ ok: true, valid: true, mode: 'balance', balance: 15.75, currency: 'USD' }), { status: 200 });
+    }
+    return new Response('err', { status: 404 });
+  };
+
+  // Edge case: stale/tampered ?code= when verifier is missing must leave existing keys intact
+  const v1 = createVault({ storage, fetchImpl: mockFetch, windowObj: mockWin });
+  v1.saveKey('deepseek', { apiKey: 'sk-ds-keep' });
+  const staleRes = await v1.consumeOpenRouterOAuthCallback();
+  assert.equal(staleRes.ok, false);
+  assert.equal(v1.getCredential('deepseek').apiKey, 'sk-ds-keep');
+  assert.equal(v1.getCredential('openrouter'), null);
+
+  // Valid verifier present -> exchanges key cleanly, cleans URL, fetches quota
+  storage.setItem('harness-or-pkce-verifier', 'stored-verifier-xyz');
+  const okRes = await v1.consumeOpenRouterOAuthCallback();
+  assert.equal(okRes.ok, true);
+  assert.equal(v1.getCredential('openrouter').apiKey, 'sk-or-oauth-real');
+  assert.equal(v1.getCredential('openrouter').quota.balance, 15.75);
+  assert.equal(replacedUrl, '/');
+});
