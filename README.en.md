@@ -10,6 +10,24 @@
 - **Practical Tooling**: Archiving battle-tested scripts, configuration templates, and reusable Harness modules.
 - **Engineering Insights**: Capturing lessons learned, performance tuning notes, and best practices from hands-on usage.
 
+## Interface Preview
+
+### 3D Runtime Overview (Seven Paradigms)
+
+![3D Runtime Overview (Seven Paradigms)](docs/images/01-paradigms-3d.png)
+
+### Paradigm Detail & Live Trace
+
+![Paradigm Detail & Live Trace](docs/images/02-paradigm-detail.png)
+
+### Tools Atlas
+
+![Tools Atlas](docs/images/03-tools-atlas.png)
+
+### Models Playground
+
+![Models Playground](docs/images/04-models-playground.png)
+
 ## Structure
 
 ```text

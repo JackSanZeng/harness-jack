@@ -10,6 +10,24 @@ Jack 的 **Harness 工具箱**，用于记录、整理和沉淀日常接触与�
 - **实践沉淀**：保存验证过的工具脚本、模板配置与可复用模块
 - **经验总结**：记录使用过程中的踩坑、调优与最佳实践
 
+## 界面预览
+
+### 3D 运行时总览（七种范式）
+
+![3D 运行时总览（七种范式）](docs/images/01-paradigms-3d.png)
+
+### 范式原理与实时 Trace 详情
+
+![范式原理与实时 Trace 详情](docs/images/02-paradigm-detail.png)
+
+### 工具图谱
+
+![工具图谱](docs/images/03-tools-atlas.png)
+
+### 模型乐园
+
+![模型乐园](docs/images/04-models-playground.png)
+
 ## 目录规划
 
 ```text
