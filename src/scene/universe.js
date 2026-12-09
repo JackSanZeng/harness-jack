@@ -17,18 +17,25 @@ import {
 } from './primitives.js';
 import { createDarkStudioEnvironment, createLightStudioEnvironment } from './env.js';
 import { createAtmosphere } from './atmosphere.js';
-import { createStage, GROUND_Y } from './stage.js';
+import { createStage, GROUND_Y, STAGE_RADIUS } from './stage.js';
 import { createPostPipeline } from './post.js';
 import { sceneAnnotations } from '../data/paradigms.js';
 
-const OVERVIEW_ELEVATION = THREE.MathUtils.degToRad(44);
-const OVERVIEW_TARGET = new THREE.Vector3(0, 0.35, 0);
+// Low three-quarter view baked from the angle picked in the browser: the disc floats in a room, the light column climbs past the top of the frame.
+const OVERVIEW_ELEVATION = THREE.MathUtils.degToRad(11.86);
+const OVERVIEW_AZIMUTH = THREE.MathUtils.degToRad(-66.49);
+// The look-at point sits just below the deck so the disc lands mid-frame; it stays on the disc axis so dragging spins around the centre.
+const OVERVIEW_TARGET = new THREE.Vector3(0, -1.05, 0);
+// The picked distance, expressed relative to the tightest fit, so the framing survives other window shapes.
+const OVERVIEW_DISTANCE_SCALE = 1.1238;
 const POD_RADIUS = 7.5;
 const FIT_RING_RADIUS = POD_RADIUS + 1.85;
 const FIT_TOP_HEIGHT = 3.2;
+const SKIRT_DEPTH = -1.15;
 const OVERVIEW_SAFE = {
-  desktop: { left: -0.96, right: 0.96, top: 0.9, bottom: -0.9 },
-  mobile: { left: -0.96, right: 0.96, top: 0.5, bottom: -0.74 },
+  // `top` reserves room for the fixed top bar so the tallest pod never slides under the nav labels.
+  desktop: { left: -0.8, right: 0.8, top: 0.56, bottom: -0.97 },
+  mobile: { left: -0.94, right: 0.94, top: 0.5, bottom: -0.9 },
 };
 
 const fitPoints = [];
@@ -38,6 +45,9 @@ for (let i = 0; i < 48; i += 1) {
   const sin = Math.sin(angle);
   fitPoints.push(new THREE.Vector3(cos * FIT_RING_RADIUS, GROUND_Y, sin * FIT_RING_RADIUS));
   fitPoints.push(new THREE.Vector3(cos * POD_RADIUS, FIT_TOP_HEIGHT, sin * POD_RADIUS));
+  // The whole disc, rim and skirt included, stays inside the frame so it reads as an object floating in space.
+  fitPoints.push(new THREE.Vector3(cos * STAGE_RADIUS, GROUND_Y, sin * STAGE_RADIUS));
+  fitPoints.push(new THREE.Vector3(cos * STAGE_RADIUS, GROUND_Y + SKIRT_DEPTH, sin * STAGE_RADIUS));
 }
 fitPoints.push(new THREE.Vector3(0, 2.6, 0));
 
@@ -49,7 +59,11 @@ const fitPosition = new THREE.Vector3();
 
 // Projects the ring + pod silhouettes into the offset view window and returns their NDC bounds.
 function measureFit(distance, fov, aspect, offsetX) {
-  fitPosition.set(0, OVERVIEW_TARGET.y + Math.sin(OVERVIEW_ELEVATION) * distance, Math.cos(OVERVIEW_ELEVATION) * distance);
+  fitPosition.set(
+    OVERVIEW_TARGET.x + Math.sin(OVERVIEW_AZIMUTH) * Math.cos(OVERVIEW_ELEVATION) * distance,
+    OVERVIEW_TARGET.y + Math.sin(OVERVIEW_ELEVATION) * distance,
+    OVERVIEW_TARGET.z + Math.cos(OVERVIEW_AZIMUTH) * Math.cos(OVERVIEW_ELEVATION) * distance,
+  );
   fitForward.copy(OVERVIEW_TARGET).sub(fitPosition).normalize();
   fitRight.set(-fitForward.z, 0, fitForward.x).normalize();
   fitUp.crossVectors(fitRight, fitForward);
@@ -69,10 +83,25 @@ function measureFit(distance, fov, aspect, offsetX) {
   return bounds;
 }
 const MODEL_SCALE = 1.2;
-const QUALITY_LEVELS = ['high', 'medium', 'low'];
-const QUALITY_PIXEL_RATIO = { high: 1.75, medium: 1.25, low: 1 };
+let coreLabelElement = null;
+const coreAnchor = new THREE.Vector3(0, 0.9, 0);
+const QUALITY_LEVELS = ['high', 'medium', 'low', 'minimal'];
+const QUALITY_PIXEL_RATIO = { high: 1.75, medium: 1.25, low: 1, minimal: 0.75 };
+// Render-resolution ceilings in pixels, so a 4K display never multiplies the fill cost by four.
+const QUALITY_PIXEL_BUDGET = { high: 3.6e6, medium: 2.4e6, low: 1.8e6, minimal: 1.0e6 };
 const IDLE_RESUME_MS = 7000;
 const TOUR_INTERVAL_MS = 5600;
+
+// Integrated / software GPUs cannot afford the high tier; start them one level down instead of waiting for the governor.
+function isWeakGpu(gl) {
+  try {
+    const ext = gl.getExtension('WEBGL_debug_renderer_info');
+    const name = ext ? String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)) : '';
+    return /intel|uhd|iris|hd graphics|swiftshader|software|llvmpipe|mali|adreno|powervr/i.test(name);
+  } catch {
+    return false;
+  }
+}
 
 function readQualityOverride() {
   try {
@@ -139,6 +168,7 @@ function createCenterpiece() {
   group.add(satellites);
 
   const label = makeAnnotation('共享运行时', '', 'runtime-tag', 'runtime');
+  coreLabelElement = label.element;
   label.position.set(0, 2.3, 0);
   group.add(label);
 
@@ -162,13 +192,19 @@ export function createUniverse(container, paradigms, onSelect, { onViewDirtyChan
 
   const initialWidth = container.clientWidth || window.innerWidth;
   const initialHeight = container.clientHeight || window.innerHeight;
-  const pixelRatioFor = (level) => Math.min(window.devicePixelRatio || 1, QUALITY_PIXEL_RATIO[level]);
+  const pixelRatioFor = (level) => {
+    const width = container.clientWidth || window.innerWidth || 1;
+    const height = container.clientHeight || window.innerHeight || 1;
+    const budget = Math.sqrt(QUALITY_PIXEL_BUDGET[level] / Math.max(1, width * height));
+    return Math.max(0.6, Math.min(window.devicePixelRatio || 1, QUALITY_PIXEL_RATIO[level], budget));
+  };
 
   const scene = new THREE.Scene();
   const darkFog = new THREE.FogExp2('#1d2730', 0.014);
   const camera = new THREE.PerspectiveCamera(42, initialWidth / initialHeight, 0.1, 150);
   const renderer = new THREE.WebGLRenderer({ antialias: false, alpha: true, powerPreference: 'high-performance' });
   renderer.outputColorSpace = THREE.SRGBColorSpace;
+  if (!qualityOverride && isWeakGpu(renderer.getContext())) qualityIndex = QUALITY_LEVELS.indexOf('low');
   renderer.setPixelRatio(pixelRatioFor(QUALITY_LEVELS[qualityIndex]));
   renderer.setSize(initialWidth, initialHeight);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -317,56 +353,25 @@ export function createUniverse(container, paradigms, onSelect, { onViewDirtyChan
     });
   });
 
-  const hud = document.createElement('div');
-  hud.className = 'scene-hud';
-  hud.innerHTML = `
-    <div class="scene-hud-rail" role="group">
-      ${paradigms.map((item) => `<button type="button" class="scene-hud-dot" data-hud-paradigm="${item.id}" style="--dot-color: ${item.color}"><i></i></button>`).join('')}
-    </div>
-    <button type="button" class="scene-hud-tour" data-hud-tour aria-pressed="false">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"></path></svg>
-    </button>
-  `;
-  container.parentElement?.appendChild(hud);
-  const hudDots = [...hud.querySelectorAll('[data-hud-paradigm]')];
-  const tourButton = hud.querySelector('[data-hud-tour]');
-
   let tourActive = false;
   let tourLastSwitch = 0;
 
   function stopTour() {
-    if (!tourActive) return;
     tourActive = false;
-    tourButton.setAttribute('aria-pressed', 'false');
-    tourButton.classList.remove('is-active');
   }
 
   function startTour() {
     tourActive = true;
-    tourButton.setAttribute('aria-pressed', 'true');
-    tourButton.classList.add('is-active');
     const current = paradigms.findIndex((item) => item.id === selectedId);
     const nextIndex = current < 0 ? 0 : (current + 1) % paradigms.length;
     tourLastSwitch = performance.now();
     onSelect(paradigms[nextIndex].id);
   }
 
-  hud.addEventListener('click', (event) => {
-    const dot = event.target.closest('[data-hud-paradigm]');
-    if (dot) {
-      stopTour();
-      onSelect(dot.dataset.hudParadigm);
-      return;
-    }
-    if (event.target.closest('[data-hud-tour]')) {
-      if (tourActive) stopTour();
-      else startTour();
-    }
-  });
-
   const raycaster = new THREE.Raycaster();
   const pointer = new THREE.Vector2();
   let pointerDown = null;
+  let pointerOnScene = false;
   let hoveredId = null;
   let selectedId = null;
   let viewDirty = false;
@@ -380,7 +385,7 @@ export function createUniverse(container, paradigms, onSelect, { onViewDirtyChan
   let simulationTime = 0;
   let previousTime = performance.now();
   let lastInteractionAt = performance.now();
-  let currentViewOffsetX = window.innerWidth < 920 ? 0 : -0.145;
+  let currentViewOffsetX = 0;
   let currentViewOffsetY = 0;
   let targetViewOffsetX = currentViewOffsetX;
   let targetViewOffsetY = 0;
@@ -390,7 +395,7 @@ export function createUniverse(container, paradigms, onSelect, { onViewDirtyChan
   let parallaxTargetX = 0;
   let parallaxTargetY = 0;
   const parallaxApplied = new THREE.Vector3();
-  let governor = { frames: 0, total: 0, settled: false };
+  let governor = { frames: 0, total: 0, windowStart: performance.now(), slowWindows: 0, goodWindows: 0, cooldownUntil: performance.now() + 1800, locked: false };
 
   function noteInteraction() {
     lastInteractionAt = performance.now();
@@ -417,7 +422,7 @@ export function createUniverse(container, paradigms, onSelect, { onViewDirtyChan
 
   function computeTargetViewOffset() {
     if (window.innerWidth < 920) return selectedId ? { x: 0, y: 0.1 } : { x: 0, y: overviewOffsetY };
-    return selectedId ? { x: 0.13, y: 0 } : { x: -0.145, y: overviewOffsetY };
+    return selectedId ? { x: 0.13, y: 0 } : { x: 0, y: overviewOffsetY };
   }
 
   function updatePointer(event) {
@@ -458,6 +463,7 @@ export function createUniverse(container, paradigms, onSelect, { onViewDirtyChan
     if (id) onSelect(id);
   });
   renderer.domElement.addEventListener('pointermove', (event) => {
+    pointerOnScene = true;
     if (pointerDown) return;
     const hit = hitTest(event);
     setHovered(hit);
@@ -465,6 +471,7 @@ export function createUniverse(container, paradigms, onSelect, { onViewDirtyChan
   });
   renderer.domElement.addEventListener('pointerleave', () => {
     pointerDown = null;
+    pointerOnScene = false;
     setHovered(null);
   });
   renderer.domElement.addEventListener('dblclick', (event) => {
@@ -514,20 +521,27 @@ export function createUniverse(container, paradigms, onSelect, { onViewDirtyChan
     const mobile = window.innerWidth < 860;
     const fov = baseFov();
     const safe = mobile ? OVERVIEW_SAFE.mobile : OVERVIEW_SAFE.desktop;
-    const offsetX = mobile ? 0 : -0.145;
+    const offsetX = 0;
     let low = 6;
     let high = 140;
     for (let i = 0; i < 26; i += 1) {
       const mid = (low + high) / 2;
       const bounds = measureFit(mid, fov, aspect, offsetX);
-      const fits = bounds.maxX - bounds.minX <= safe.right - safe.left && bounds.maxY - bounds.minY <= safe.top - safe.bottom;
+      // All four edges are checked: the disc sinks below the nav bar and keeps clear of the bottom edge.
+      const fits = bounds.maxX <= safe.right && bounds.minX >= safe.left
+        && bounds.maxY <= safe.top && bounds.minY >= safe.bottom;
       if (fits) high = mid;
       else low = mid;
     }
-    const bounds = measureFit(high, fov, aspect, offsetX);
-    overviewOffsetY = ((safe.top + safe.bottom) / 2 - (bounds.maxY + bounds.minY) / 2) / 2;
+    // No vertical view offset: the disc centre lands dead centre, so dragging spins around it.
+    overviewOffsetY = 0;
+    const distance = high * OVERVIEW_DISTANCE_SCALE;
     return {
-      position: new THREE.Vector3(0, OVERVIEW_TARGET.y + Math.sin(OVERVIEW_ELEVATION) * high, Math.cos(OVERVIEW_ELEVATION) * high),
+      position: new THREE.Vector3(
+        OVERVIEW_TARGET.x + Math.sin(OVERVIEW_AZIMUTH) * Math.cos(OVERVIEW_ELEVATION) * distance,
+        OVERVIEW_TARGET.y + Math.sin(OVERVIEW_ELEVATION) * distance,
+        OVERVIEW_TARGET.z + Math.cos(OVERVIEW_AZIMUTH) * Math.cos(OVERVIEW_ELEVATION) * distance,
+      ),
       target: OVERVIEW_TARGET.clone(),
       fov,
     };
@@ -546,10 +560,6 @@ export function createUniverse(container, paradigms, onSelect, { onViewDirtyChan
       target,
       fov: mobile ? 46 : 36,
     };
-  }
-
-  function syncHud() {
-    hudDots.forEach((dot) => dot.classList.toggle('active', dot.dataset.hudParadigm === selectedId));
   }
 
   function focus(id) {
@@ -572,7 +582,6 @@ export function createUniverse(container, paradigms, onSelect, { onViewDirtyChan
         element.classList.toggle('concealed', key !== id);
       });
     });
-    syncHud();
     const pose = getFocusPose(id);
     moveCamera(pose.position, pose.target, 1250, pose.fov);
   }
@@ -592,7 +601,6 @@ export function createUniverse(container, paradigms, onSelect, { onViewDirtyChan
       entry.labelElement.classList.remove('active');
       entry.annotations.forEach((element) => element.classList.remove('active', 'concealed'));
     });
-    syncHud();
     const pose = getOverviewPose();
     moveCamera(pose.position, pose.target, 1100, pose.fov);
   }
@@ -615,22 +623,24 @@ export function createUniverse(container, paradigms, onSelect, { onViewDirtyChan
       scene.background = null;
       scene.fog = null;
       scene.environment = lightEnvironment;
-      scene.environmentIntensity = 0.3;
+      scene.environmentIntensity = 0.36;
       renderer.setClearColor(0x000000, 0);
-      hemiLight.color.set('#f4f8fb');
-      hemiLight.groundColor.set('#c6d2da');
-      hemiLight.intensity = 0.7;
-      keyLight.color.set('#fffaf2');
-      keyLight.intensity = 1.5;
-      rimLight.color.set('#b9c9d6');
-      rimLight.intensity = 0.5;
-      coreLight.intensity = 4;
-      linkBaseOpacity = 0.3;
+      renderer.toneMappingExposure = 0.78;
+      hemiLight.color.set('#e8eff5');
+      hemiLight.groundColor.set('#9dafba');
+      hemiLight.intensity = 0.38;
+      keyLight.color.set('#fff4e0');
+      keyLight.intensity = 2.35;
+      rimLight.color.set('#8ea6b8');
+      rimLight.intensity = 0.95;
+      coreLight.intensity = 8;
+      linkBaseOpacity = 0.34;
     } else {
       scene.background = new THREE.Color('#1d2730');
       scene.fog = darkFog;
       scene.environment = darkEnvironment;
       scene.environmentIntensity = 0.78;
+      renderer.toneMappingExposure = 0.95;
       renderer.setClearColor(0x1d2730, 1);
       hemiLight.color.set('#8fc6ff');
       hemiLight.groundColor.set('#17212a');
@@ -658,16 +668,6 @@ export function createUniverse(container, paradigms, onSelect, { onViewDirtyChan
       if (!pair) return;
       el.innerHTML = `<strong>${pair[0]}</strong>`;
     });
-    hudDots.forEach((dot) => {
-      const item = paradigms.find((candidate) => candidate.id === dot.dataset.hudParadigm);
-      if (!item) return;
-      const text = lang === 'en' && item.shortEn ? item.shortEn : item.short;
-      dot.title = text;
-      dot.setAttribute('aria-label', text);
-    });
-    const tourLabel = lang === 'en' ? 'Auto tour' : '自动导览';
-    tourButton.title = tourLabel;
-    tourButton.setAttribute('aria-label', tourLabel);
   }
 
   function applyQuality() {
@@ -675,7 +675,7 @@ export function createUniverse(container, paradigms, onSelect, { onViewDirtyChan
     const pixelRatio = pixelRatioFor(level);
     renderer.setPixelRatio(pixelRatio);
     post.setQuality(level);
-    keyLight.castShadow = level !== 'low';
+    keyLight.castShadow = level === 'high' || level === 'medium';
     const width = container.clientWidth;
     const height = container.clientHeight;
     if (width && height) {
@@ -723,33 +723,59 @@ export function createUniverse(container, paradigms, onSelect, { onViewDirtyChan
     if (!active) return;
     const delta = Math.min(rawDelta / 1000, 0.05);
 
-    if (!qualityOverride && !governor.settled) {
-      if (rawDelta > 1200) {
-        // Pathological frames (software rendering, throttling): drop a level immediately.
-        governor.slowStreak = (governor.slowStreak || 0) + 1;
-        if (governor.slowStreak >= 3 && qualityIndex < QUALITY_LEVELS.length - 1) {
-          qualityIndex += 1;
-          applyQuality();
-          governor = { frames: 0, total: 0, settled: false, slowStreak: 0 };
-        }
-      } else if (rawDelta < 250) {
-        governor.slowStreak = 0;
+    // Time-windowed governor: 700ms windows, never the first 1.8s (shader compiles and texture uploads),
+    // steps down after two slow windows, jumps to the floor when it is hopeless, and can climb back once.
+    if (!qualityOverride && rawDelta < 1200) {
+      if (now >= governor.cooldownUntil) {
         governor.frames += 1;
-        if (governor.frames > 20) governor.total += rawDelta;
-        if (governor.frames >= 70) {
-          const average = governor.total / 50;
-          if (average > 32 && qualityIndex < QUALITY_LEVELS.length - 1) {
-            qualityIndex += 1;
-            applyQuality();
-            governor = { frames: 0, total: 0, settled: false, slowStreak: 0 };
+        governor.total += rawDelta;
+        if (now - governor.windowStart >= 700 && governor.frames >= 3) {
+          const average = governor.total / governor.frames;
+          governor.frames = 0;
+          governor.total = 0;
+          governor.windowStart = now;
+          if (average > 30 && qualityIndex < QUALITY_LEVELS.length - 1) {
+            governor.slowWindows += 1;
+            governor.goodWindows = 0;
+            if (average > 55 || governor.slowWindows >= 2) {
+              // Under ~18fps the current tier is hopeless: go straight to the floor instead of stepping down twice.
+              qualityIndex = average > 55 ? QUALITY_LEVELS.length - 1 : qualityIndex + 1;
+              applyQuality();
+              governor.slowWindows = 0;
+              governor.cooldownUntil = now + 1200;
+            }
+          } else if (average < 18 && qualityIndex > 0 && !governor.locked) {
+            governor.goodWindows += 1;
+            governor.slowWindows = 0;
+            if (governor.goodWindows >= 4) {
+              qualityIndex -= 1;
+              applyQuality();
+              governor.goodWindows = 0;
+              governor.cooldownUntil = now + 1200;
+              governor.locked = true;
+            }
           } else {
-            governor.settled = true;
+            governor.slowWindows = 0;
+            governor.goodWindows = 0;
           }
         }
+      } else {
+        governor.windowStart = now;
       }
     }
 
     if (playing) simulationTime += delta * speed * simBoost;
+
+    // The core caption only surfaces while the pointer is near it.
+    if (coreLabelElement) {
+      camera.updateMatrixWorld();
+      coreAnchor.project(camera);
+      const dx = (pointer.x - coreAnchor.x) * camera.aspect;
+      const dy = pointer.y - coreAnchor.y;
+      const near = pointerOnScene && !selectedId && Math.hypot(dx, dy) < 0.17;
+      coreLabelElement.classList.toggle('is-hovered', near);
+    }
+
     centerpiece.update(simulationTime);
     atmosphere.update(simulationTime, camera);
     stage.update(simulationTime);

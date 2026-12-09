@@ -66,9 +66,10 @@ export function toLightSignalColor(source) {
 function toLightHousingColor(source) {
   const color = new THREE.Color(source);
   const hsl = color.getHSL({ h: 0, s: 0, l: 0 });
-  if (hsl.s > 0.2 && (hsl.h > 0.85 || hsl.h < 0.08)) return '#ecdcd9';
-  const lightness = THREE.MathUtils.clamp(0.74 + hsl.l * 0.1, 0.74, 0.82);
-  return new THREE.Color().setHSL(0.55, 0.11, lightness);
+  // Porcelain, not paper: the housings keep a mid tone so every bevel reads.
+  if (hsl.s > 0.2 && (hsl.h > 0.85 || hsl.h < 0.08)) return '#e3d7d1';
+  const lightness = THREE.MathUtils.clamp(0.33 + hsl.l * 0.06, 0.33, 0.4);
+  return new THREE.Color().setHSL(0.56, 0.12, lightness);
 }
 
 export function registerTheme(material, dark, light) {
@@ -123,7 +124,7 @@ export function glowMaterial(color, intensity = 1.4) {
   const signal = toLightSignalColor(color);
   return registerTheme(material,
     { color, emissive: color, emissiveIntensity: intensity },
-    { color: signal, emissive: signal, emissiveIntensity: Math.min(0.24, intensity * 0.14), roughness: 0.5, metalness: 0.1 },
+    { color: signal, emissive: signal, emissiveIntensity: Math.min(0.5, intensity * 0.26), roughness: 0.42, metalness: 0.18, envMapIntensity: 1.1 },
   );
 }
 
@@ -141,7 +142,7 @@ export function darkMetal(color = '#1a2832') {
   material.userData.role = 'housing';
   return registerTheme(material,
     { color, roughness: 0.44, metalness: 0.92, envMapIntensity: 1.2 },
-    { color: toLightHousingColor(color), roughness: 0.62, metalness: 0, envMapIntensity: 0.4 },
+    { color: toLightHousingColor(color), roughness: 0.27, metalness: 0.62, envMapIntensity: 1.35 },
   );
 }
 
@@ -167,7 +168,7 @@ export function glassMaterial(color) {
   const tint = toLightSignalColor(color).lerp(new THREE.Color('#fafcff'), 0.34);
   return registerTheme(material,
     { color, emissive: color, emissiveIntensity: 0.12, transmission: 0.86, opacity: 1, transparent: false, depthWrite: true },
-    { color: tint, emissive: tint, emissiveIntensity: 0.03, transmission: 0, opacity: 0.2, transparent: true, depthWrite: false, roughness: 0.16, envMapIntensity: 1.0 },
+    { color: tint, emissive: tint, emissiveIntensity: 0.05, transmission: 0, opacity: 0.26, transparent: true, depthWrite: false, roughness: 0.08, envMapIntensity: 1.6 },
   );
 }
 
@@ -184,7 +185,7 @@ export function lineMaterial(color, opacity = 0.6, options = {}) {
   material.userData.noAO = true;
   return registerTheme(material,
     { color, opacity },
-    { color: toLightSignalColor(color), opacity: Math.min(0.92, opacity * 1.5) },
+    { color: toLightSignalColor(color), opacity: Math.min(0.95, opacity * 1.7) },
   );
 }
 
@@ -195,7 +196,7 @@ export function edgeMaterial(color, opacity = 0.6) {
   material.userData.noAO = true;
   return registerTheme(material,
     { color, opacity },
-    { color: toLightSignalColor(color), opacity: Math.min(0.92, opacity * 1.3) },
+    { color: toLightSignalColor(color), opacity: Math.min(0.95, opacity * 1.5) },
   );
 }
 
@@ -214,7 +215,7 @@ export function makeGlowSprite(color, size = 1, opacity = 0.5) {
   material.userData.noAO = true;
   registerTheme(material,
     { color, opacity, blending: THREE.AdditiveBlending },
-    { color: toLightSignalColor(color), opacity: Math.min(0.07, opacity * 0.14), blending: THREE.NormalBlending },
+    { color: toLightSignalColor(color), opacity: Math.min(0.18, opacity * 0.34), blending: THREE.NormalBlending },
   );
   const sprite = new THREE.Sprite(material);
   sprite.scale.setScalar(size);
@@ -236,7 +237,7 @@ export function makeCore(color, radius = 0.3) {
   cageMaterial.userData.noAO = true;
   registerTheme(cageMaterial,
     { color, opacity: 0.2 },
-    { color: toLightSignalColor(color), opacity: 0.32 },
+    { color: toLightSignalColor(color), opacity: 0.5 },
   );
   const cage = new THREE.Mesh(new THREE.IcosahedronGeometry(radius * 1.2, 1), cageMaterial);
   cage.userData.noAO = true;
@@ -282,7 +283,7 @@ export function makeNode(color, shape = 'sphere', size = 0.18) {
   nodeMat.userData.accent = color;
   registerTheme(nodeMat,
     { color: baseColor, emissive: color, emissiveIntensity: 0.2, roughness: 0.28, metalness: 0.88 },
-    { color: new THREE.Color('#f6f8fa').lerp(signal, 0.26), emissive: signal, emissiveIntensity: 0.05, roughness: 0.36, metalness: 0.08 },
+    { color: new THREE.Color('#c3ccd2').lerp(signal, 0.2), emissive: signal, emissiveIntensity: 0.07, roughness: 0.26, metalness: 0.45, envMapIntensity: 1.15 },
   );
   const node = new THREE.Mesh(geometry, nodeMat);
   node.castShadow = true;
@@ -348,7 +349,7 @@ export function makePedestal(color) {
   topPlateMat.userData.role = 'plate';
   registerTheme(topPlateMat,
     { color: '#2d3a43', roughness: 0.42, metalness: 0.95 },
-    { color: '#e2e9ee', roughness: 0.5, metalness: 0.12 },
+    { color: '#93a1aa', roughness: 0.34, metalness: 0.62, envMapIntensity: 1.2 },
   );
   const topPlate = new THREE.Mesh(new THREE.RingGeometry(1.3, 1.5, 96), topPlateMat);
   topPlate.rotation.x = -Math.PI / 2;
@@ -383,7 +384,7 @@ export function makePedestal(color) {
   socketMaterial.userData.noAO = true;
   registerTheme(socketMaterial,
     { color, opacity: 0.34, blending: THREE.AdditiveBlending },
-    { color: toLightSignalColor(color), opacity: 0.06, blending: THREE.NormalBlending },
+    { color: toLightSignalColor(color), opacity: 0.15, blending: THREE.NormalBlending },
   );
   const socket = new THREE.Mesh(new THREE.CircleGeometry(1.26, 64), socketMaterial);
   socket.rotation.x = -Math.PI / 2;
@@ -396,11 +397,11 @@ export function makePedestal(color) {
   boltMaterial.userData.role = 'bolt';
   registerTheme(boltMaterial,
     { color: '#718087', roughness: 0.32, metalness: 1 },
-    { color: '#9aa6ae', roughness: 0.4, metalness: 0.55 },
+    { color: '#8b989f', roughness: 0.38, metalness: 0.6 },
   );
   const slotMaterial = new THREE.MeshBasicMaterial({ color: '#11181c' });
   slotMaterial.userData.role = 'slot';
-  registerTheme(slotMaterial, { color: '#11181c' }, { color: '#b9c4cc' });
+  registerTheme(slotMaterial, { color: '#11181c' }, { color: '#98a6ae' });
   for (let i = 0; i < 10; i += 1) {
     const angle = (i / 10) * Math.PI * 2;
     const bolt = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.026, 14), boltMaterial);

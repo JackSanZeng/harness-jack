@@ -2,7 +2,19 @@
 
 [中文](README.md) | English
 
-**Jack's Harness Toolbox** — A curated repository for documenting, organizing, and distilling **Harness** architectures, core components, and engineering practices encountered and applied in real-world workflows.
+![Harness-Jack agent architecture & model workbench: the shared runtime core ringed by seven Harness paradigms on a 3D stage](docs/images/00-hero.gif)
+
+## Project Introduction
+
+**Harness-Jack** is Jack's **Harness toolbox** — and a runnable *agent architecture & model workbench*. A Three.js stage turns the **Harness** architectures, core components, engineering practices, and reference implementations encountered in daily work into content you can explore, trace, and verify.
+
+- **3D stage**: seven Agent Harness paradigms orbit a shared runtime core; click any installation for its architecture, supported platforms, and a live Trace sandbox.
+- **Tools & ecosystem atlas**: official vector brand icons for 16 agents, hands-on GitHub skill previews, and a scheduled scan of official perks.
+- **Models playground**: model proxies and direct vendors kept apart, with BYOK live balance and 5h / weekly / monthly window quotas plus a local token ledger.
+- **Benchmarks & papers**: reproducible evaluation samples, direct paper reading, and a bilingual terminology dictionary.
+- **Dual-theme workbench**: an independent dark cockpit skin and light studio skin, with instant Chinese/English switching for copy and terminology.
+
+On the tech side the front end is Vite + Three.js (dual-theme PBR materials, a post-processing pipeline, and adaptive quality tiers) and the back end is a zero-dependency stateless Node proxy. API keys live only in the visitor's browser; the server never persists or logs them.
 
 ## Repository Overview
 
@@ -65,6 +77,23 @@ The default address is `http://localhost:3001`; override it with `PORT` / `HOST`
 npm start
 npm run dev
 ```
+
+## Startup Quality & Performance
+
+The landing view is a live 3D scene, so the quality tier is picked from your GPU on startup: higher tiers look finer and cost more to render.
+
+| Tier | Internal render scale | Post-processing | Typical machine |
+| --- | --- | --- | --- |
+| `high` | capped by a pixel budget (up to ~1.75×) | 4× MSAA + GTAO + Bloom | Discrete GPU |
+| `medium` | ~1.25× | FXAA + Bloom | Discrete GPU, hi-DPI screens |
+| `low` | 1× | FXAA only | Integrated graphics |
+| `minimal` | 0.75× | FXAA only | Integrated / software rendering / low-end machines |
+
+- **Integrated GPUs step down automatically**: on Intel integrated graphics or software rendering the scene starts at `low`; if the average frame time stays over budget it drops to `minimal`, trading sharpness for smoothness.
+- **The tier is decided about 1–2 seconds after startup**; the first shader compiles do not count against it.
+- **Pin a tier manually**: append `?quality=high` / `medium` / `low` / `minimal` to the URL.
+- **Hi-DPI and 4K screens** are better served by `?quality=medium`: at `high` the scene renders roughly 3.6 million pixels.
+- The three `THREE.WebGLProgram ... warning` lines in the console come from the bundled FXAA shader under D3D. They are compiler warnings, not errors, and do not affect rendering.
 
 ## Model Quota and Chat
 

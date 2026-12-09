@@ -31,15 +31,18 @@ Explicitly avoided:
 | Surface | Porcelain | Instrument Panel | `#F7F9FA` / `#1D2730` |
 | Ink | Graphite | Ice White | `#17242B` / `#E8F0F4` |
 | Secondary | Slate | Blue Grey | `#64747E` / `#94A6B2` |
-| Primary | Blueprint | Periwinkle | `#2D5BFF` / `#7FA3FF` |
-| Signal | Amber | Signal Amber | `#F2B544` / `#F2C14E` |
+| Brand / primary action | Brand Gold | Signal Gold | `#C98512` / `#F2C14E` |
+| Technical accent | Blueprint | Periwinkle | `#2D5BFF` / `#7FA3FF` |
+| Live / attention | Signal Amber | Signal Amber | `#F2B544` / `#F2C14E` |
 | Success | Jade | Mint | `#2E8B72` / `#6BD0B0` |
 | Danger | Red | Coral | `#D64545` / `#FF7B72` |
 
 Rules:
 
 - Dark mode is charcoal blue, never pure black.
-- One accent owns the primary action; amber is reserved for live/attention states.
+- **Brand gold (`--brand`) is the single accent for identity and primary actions**: the `JACK` wordmark, the primary CTA button, and the hero eyebrow marker. A blue brand mark is never shipped.
+- Blueprint/periwinkle is a technical accent only — trace data, telemetry, model links. It never carries the brand.
+- Live/attention states use the seal tone (`--seal`), so brand gold stays unambiguous.
 - Borders separate functional regions; shadows are only for floating panels.
 
 ## 3. Typography

@@ -244,7 +244,6 @@ function applyStaticUiLanguage() {
     btn.setAttribute('aria-pressed', String(active));
   });
 
-  document.querySelector('#brand-sub').textContent = t.brandSub;
   document.querySelector('[data-section="paradigms"]').textContent = t.navParadigms;
   document.querySelector('[data-section="tools"]').textContent = t.navTools;
   document.querySelector('[data-section="models"]').textContent = t.navModels;
@@ -260,10 +259,6 @@ function applyStaticUiLanguage() {
   helpBtn.title = t.helpTitleAttr;
   helpBtn.setAttribute('aria-label', t.helpTitleAttr);
 
-  document.querySelector('#hero-eyebrow').textContent = t.heroEyebrow;
-  document.querySelector('#hero-title').innerHTML = t.heroTitle;
-  document.querySelector('#hero-subtitle').textContent = t.heroSubtitle;
-  document.querySelector('#hero-cta').textContent = t.heroCta;
 
   document.querySelector('#help-eyebrow').textContent = t.helpEyebrow;
   document.querySelector('#help-title').textContent = t.helpHeading;
@@ -329,7 +324,6 @@ function showSection(section) {
     if (active) viewEl.scrollTop = 0;
   });
 
-  document.querySelector('#intro').hidden = !isParadigms;
   if (!isParadigms) resetCameraBtn.hidden = true;
   document.querySelector('#scene').setAttribute('aria-hidden', String(!isParadigms));
 
@@ -372,7 +366,6 @@ langButtons.forEach((button) => {
 onLangChange(applyStaticUiLanguage);
 
 document.querySelector('#close-detail').addEventListener('click', showOverview);
-document.querySelector('#start-button').addEventListener('click', () => selectParadigm(paradigms[0].id));
 resetCameraBtn.addEventListener('click', showOverview);
 document.querySelector('#help-button').addEventListener('click', openHelp);
 document.querySelector('#close-help').addEventListener('click', closeHelp);

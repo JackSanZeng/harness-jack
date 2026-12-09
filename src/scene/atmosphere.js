@@ -281,7 +281,8 @@ export function createAtmosphere({ columnColor = '#63d7ff' } = {}) {
       sky.mesh.visible = !isLight;
       stars.points.visible = !isLight;
       dust.points.visible = !isLight;
-      column.material.uniforms.uOpacity.value = isLight ? 0.04 : 0.22;
+      // The low overview camera looks straight up the column, so the light theme needs more gain to stay visible on a bright sky.
+      column.material.uniforms.uOpacity.value = isLight ? 0.1 : 0.22;
     },
     setPixelRatio(pixelRatio) {
       stars.material.uniforms.uPixelRatio.value = pixelRatio;

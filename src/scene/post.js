@@ -5,6 +5,7 @@ import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { FXAAShader } from 'three/addons/shaders/FXAAShader.js';
 
 // GTAO pass that also skips additive / transmissive helpers so glows never get dirty halos.
 class SceneAOPass extends GTAOPass {
@@ -132,12 +133,26 @@ export function createPostPipeline({ renderer, scene, camera, width, height, pix
   const clampPass = new ShaderPass(ClampShader);
   const grade = new ShaderPass(GradeShader);
 
+  const fxaa = new ShaderPass(FXAAShader);
+  fxaa.enabled = false;
+  fxaa.material.uniforms.resolution.value.set(1 / Math.max(1, width * pixelRatio), 1 / Math.max(1, height * pixelRatio));
+
   composer.addPass(renderPass);
   composer.addPass(ao);
   composer.addPass(clampPass);
   composer.addPass(bloom);
   composer.addPass(output);
   composer.addPass(grade);
+  composer.addPass(fxaa);
+
+  // 4x MSAA on a half-float target costs an integrated GPU ~3x the frame time, so only the high tier keeps it.
+  function setSamples(samples) {
+    if (composer.renderTarget1.samples === samples) return;
+    composer.renderTarget1.samples = samples;
+    composer.renderTarget2.samples = samples;
+    composer.renderTarget1.dispose();
+    composer.renderTarget2.dispose();
+  }
 
   return {
     composer,
@@ -147,19 +162,22 @@ export function createPostPipeline({ renderer, scene, camera, width, height, pix
     setSize(nextWidth, nextHeight, nextPixelRatio) {
       composer.setPixelRatio(nextPixelRatio);
       composer.setSize(nextWidth, nextHeight);
+      fxaa.material.uniforms.resolution.value.set(1 / (nextWidth * nextPixelRatio), 1 / (nextHeight * nextPixelRatio));
     },
     setTheme(theme) {
       const isLight = theme === 'light';
-      bloom.strength = isLight ? 0.12 : 0.44;
+      bloom.strength = isLight ? 0.07 : 0.44;
       bloom.radius = isLight ? 0.4 : 0.62;
       bloom.threshold = isLight ? 0.92 : 0.8;
-      ao.blendIntensity = isLight ? 0.6 : 0.9;
+      ao.blendIntensity = isLight ? 0.96 : 0.9;
       grade.uniforms.uGrain.value = isLight ? 0 : 0.028;
       grade.uniforms.uAberration.value = isLight ? 0 : 0.0009;
     },
     setQuality(level) {
+      setSamples(level === 'high' ? 4 : 0);
+      fxaa.enabled = level !== 'high';
       ao.enabled = level === 'high';
-      bloom.enabled = level !== 'low';
+      bloom.enabled = level === 'high' || level === 'medium';
     },
     render(delta) {
       grade.uniforms.uTime.value += delta;

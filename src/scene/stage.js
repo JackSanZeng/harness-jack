@@ -193,14 +193,14 @@ function createDialTextures(size = 2048) {
       accentAlpha: 0.85,
     },
     light: {
-      baseInner: '#eef3f6',
-      baseOuter: '#dbe4ea',
-      machining: 0.35,
-      line: 'rgba(23, 36, 43, 0.24)',
-      lineStrong: 'rgba(23, 36, 43, 0.46)',
-      lineSoft: 'rgba(23, 36, 43, 0.12)',
-      socket: 'rgba(23, 36, 43, 0.55)',
-      accentAlpha: 0.85,
+      baseInner: '#e7e0d3',
+      baseOuter: '#c9c0af',
+      machining: 0.22,
+      line: 'rgba(23, 36, 43, 0.34)',
+      lineStrong: 'rgba(23, 36, 43, 0.64)',
+      lineSoft: 'rgba(23, 36, 43, 0.15)',
+      socket: 'rgba(23, 36, 43, 0.7)',
+      accentAlpha: 0.9,
     },
   };
 
@@ -251,7 +251,10 @@ export function createStage({ podAngles, podRadius, podColors, coreRadius = 1.5 
     metalness: 0.85,
     envMapIntensity: 0.85,
   });
-  registerTheme(topMaterial, { color: '#ffffff' }, { color: '#ffffff' });
+  registerTheme(topMaterial,
+    { color: '#ffffff', emissiveIntensity: 1.1, roughness: 0.9, metalness: 0.85, envMapIntensity: 0.85 },
+    { color: '#ece5d8', emissiveIntensity: 0.16, roughness: 0.58, metalness: 0.55, envMapIntensity: 1.05 },
+  );
   const top = new THREE.Mesh(new THREE.CircleGeometry(STAGE_RADIUS, 160), topMaterial);
   top.rotation.x = -Math.PI / 2;
   top.position.y = GROUND_Y;
@@ -267,11 +270,11 @@ export function createStage({ podAngles, podRadius, podColors, coreRadius = 1.5 
   });
   const profile = [
     new THREE.Vector2(STAGE_RADIUS, 0),
-    new THREE.Vector2(STAGE_RADIUS + 0.1, -0.05),
-    new THREE.Vector2(STAGE_RADIUS + 0.22, -0.2),
-    new THREE.Vector2(STAGE_RADIUS + 0.22, -0.62),
+    new THREE.Vector2(STAGE_RADIUS + 0.12, -0.08),
+    new THREE.Vector2(STAGE_RADIUS + 0.26, -0.26),
+    new THREE.Vector2(STAGE_RADIUS + 0.26, -1.15),
   ];
-  registerTheme(skirtMaterial, { color: '#0f161d' }, { color: '#cfd9df' });
+  registerTheme(skirtMaterial, { color: '#0f161d' }, { color: '#2f3b45' });
   const skirt = new THREE.Mesh(new THREE.LatheGeometry(profile, 160), skirtMaterial);
   skirt.position.y = GROUND_Y;
   skirt.receiveShadow = true;
@@ -284,7 +287,7 @@ export function createStage({ podAngles, podRadius, podColors, coreRadius = 1.5 
     opacity: 0.55,
     depthWrite: false,
   });
-  registerTheme(underMaterial, { color: '#05090d', opacity: 0.6 }, { color: '#1b2a33', opacity: 0.3 });
+  registerTheme(underMaterial, { color: '#05090d', opacity: 0.6 }, { color: '#243139', opacity: 0.42 });
   const under = new THREE.Mesh(new THREE.PlaneGeometry(34, 34), underMaterial);
   under.rotation.x = -Math.PI / 2;
   under.position.y = GROUND_Y - 0.64;

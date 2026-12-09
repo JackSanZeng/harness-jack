@@ -19,14 +19,17 @@
   /* Runtime Calibration Bench · Mineral Mist / Graphite / Blueprint / Signal */
   --abyss: #e7edf0;
   --app-bg:
-    radial-gradient(circle at 66% 44%, #f4f7f8 0%, rgba(244, 247, 248, 0) 54%),
+    radial-gradient(circle at 62% 42%, #fbfcfd 0%, rgba(251, 252, 253, 0) 44%),
     radial-gradient(circle at 10% 16%, rgba(45, 91, 255, 0.055), transparent 42%),
-    linear-gradient(158deg, #edf2f4 0%, #e2e9ed 58%, #d6e0e5 100%);
+    linear-gradient(158deg, #e6ecf0 0%, #d6e0e6 56%, #b6c6d1 100%);
   --bone: #17242b;
   --muted: #64747e;
   --cyan: #2d5bff;
   --seal: #f2b544;
   --amber: #c98512;
+  /* Brand gold: the single accent for identity and primary actions. */
+  --brand: #c98512;
+  --brand-ink: #241a06;
   --crimson: #d64545;
   --sage: #2e8b72;
   --line: rgba(23, 36, 43, 0.12);
@@ -65,6 +68,9 @@
   --cyan: #7fa3ff;
   --seal: #f2c14e;
   --amber: #f2c14e;
+  /* Brand gold: the single accent for identity and primary actions. */
+  --brand: #f2c14e;
+  --brand-ink: #17120a;
   --crimson: #ff7b72;
   --sage: #6bd0b0;
   --line: rgba(232, 240, 244, 0.12);
@@ -113,7 +119,7 @@ svg { width: 18px; fill: none; stroke: currentColor; stroke-width: 1.35; stroke-
 
 /* Full-bleed seamless 3D canvas */
 #scene, #scene canvas, .label-layer { position: absolute; inset: 0; width: 100%; height: 100%; }
-#scene { overflow: hidden; z-index: 6; top: 72px; height: calc(100% - 72px); }
+#scene { overflow: hidden; z-index: 12; top: 0; height: 100%; }
 #scene canvas { display: block; touch-action: none; }
 .label-layer { pointer-events: none; }
 .vignette {
@@ -126,15 +132,14 @@ svg { width: 18px; fill: none; stroke: currentColor; stroke-width: 1.35; stroke-
 
 /* Header & Museum Monogram */
 .topbar {
-  position: absolute; z-index: 10; top: 0; left: 0; right: 0; height: 72px;
+  position: absolute; z-index: 15; top: 0; left: 0; right: 0; height: 72px;
   display: flex; align-items: center; justify-content: space-between; padding: 0 32px;
-  border-bottom: 1px solid var(--line); background: var(--header-bg);
-  backdrop-filter: blur(18px);
+  background: transparent;
 }
 .brand { display: flex; align-items: center; gap: 11px; color: var(--bone); text-decoration: none; }
 .brand-emblem { width: 32px; height: 32px; flex: 0 0 auto; display: block; }
 .brand strong { display: block; font: 600 15px/1 var(--font-display); letter-spacing: 0.04em; }
-.brand strong em { color: var(--cyan); font-style: normal; font-weight: 600; }
+.brand strong em { color: var(--brand); font-style: normal; font-weight: 600; }
 .brand small { display: block; margin-top: 4px; color: var(--muted); font: 500 9px/1 var(--font-sans); letter-spacing: 0.02em; }
 
 .section-nav { display: flex; align-items: center; gap: 2px; padding: 3px; border: 1px solid var(--line); border-radius: var(--radius-pill); background: var(--control-bg); }
@@ -170,7 +175,7 @@ svg { width: 18px; fill: none; stroke: currentColor; stroke-width: 1.35; stroke-
 
 /* Editorial Monograph Hero (Left) + Seamless 3D Sculpture (Right) */
 .intro {
-  position: absolute; z-index: 7; left: clamp(40px, 4.8vw, 92px); top: 50%; width: clamp(320px, 28vw, 420px);
+  position: absolute; z-index: 14; left: clamp(40px, 4.8vw, 92px); top: 50%; width: clamp(320px, 28vw, 420px);
   transform: translateY(-50%); transition: 420ms cubic-bezier(0.22, 1, 0.36, 1); pointer-events: none;
 }
 .intro button { pointer-events: auto; }
@@ -192,7 +197,7 @@ svg { width: 18px; fill: none; stroke: currentColor; stroke-width: 1.35; stroke-
 }
 .primary-button b { font-weight: 500; }
 .primary-button span { color: var(--amber); font-size: 15px; transition: transform 200ms ease; }
-.primary-button:hover { background: var(--cyan); border-color: var(--cyan); color: #faf8f3; }
+.primary-button:hover { background: var(--brand); border-color: var(--brand); color: var(--brand-ink); }
 .primary-button:hover span { color: #faf8f3; transform: translateX(4px); }
 #app[data-theme='dark'] .intro h1,
 #app[data-theme='dark'] .intro > p:not(.eyebrow) { text-shadow: 0 2px 20px rgba(0, 0, 0, 0.55); }
@@ -201,7 +206,7 @@ svg { width: 18px; fill: none; stroke: currentColor; stroke-width: 1.35; stroke-
 /* 3D Paradigm Detail Panel (Architecture + Live Trace Simulator) */
 .detail-panel {
   --active-ink: color-mix(in srgb, var(--active-color) 76%, #181715);
-  position: absolute; z-index: 9; right: 28px; top: 94px; bottom: 86px; width: 416px;
+  position: absolute; z-index: 30; right: 28px; top: 94px; bottom: 86px; width: 416px;
   padding: 28px 26px; overflow: auto; border: 1px solid var(--panel-border); border-radius: 3px;
   background: var(--panel); backdrop-filter: blur(22px); box-shadow: var(--panel-shadow);
   opacity: 0; transform: translateX(24px); pointer-events: none; transition: 300ms cubic-bezier(0.22, 1, 0.36, 1);
@@ -278,7 +283,7 @@ svg { width: 18px; fill: none; stroke: currentColor; stroke-width: 1.35; stroke-
   font-size: 11px; letter-spacing: 0.06em; transition: 160ms ease;
 }
 .sim-run-btn b { font-weight: 500; }
-.sim-run-btn:hover { background: var(--cyan); border-color: var(--cyan); color: #faf8f3; }
+.sim-run-btn:hover { background: var(--brand); border-color: var(--brand); color: var(--brand-ink); }
 .sim-reset-btn { padding: 5px 10px; border: 1px solid var(--line); border-radius: 2px; background: transparent; color: var(--muted); font-size: 11px; }
 .sim-reset-btn:hover { color: var(--bone); border-color: var(--line-strong); }
 
@@ -343,7 +348,7 @@ svg { width: 18px; fill: none; stroke: currentColor; stroke-width: 1.35; stroke-
 .reset-camera-btn:hover { border-color: var(--bone); background: var(--card-hover); }
 
 /* 3D Floating Scene Labels (Clickable) */
-.scene-label { position: relative; min-width: 96px; text-align: center; opacity: 0.92; pointer-events: auto; cursor: pointer; transition: opacity 250ms, transform 250ms; }
+.scene-label { position: relative; min-width: 96px; text-align: center; opacity: 0; transform: translateY(5px); pointer-events: none; cursor: pointer; transition: opacity 250ms, transform 250ms; }
 .scene-label::before { content: ''; display: block; width: 1px; height: 20px; margin: 0 auto 7px; background: color-mix(in srgb, var(--pod-color) 65%, #161513); opacity: 0.45; }
 .scene-label strong {
   display: inline-block; padding: 3px 10px; border-radius: 2px;
@@ -356,9 +361,9 @@ svg { width: 18px; fill: none; stroke: currentColor; stroke-width: 1.35; stroke-
   padding: 2px 8px; border-color: rgba(236, 231, 222, 0.18); background: rgba(30, 33, 37, 0.9);
   color: #e3ddd4; text-shadow: var(--label-shadow);
 }
-.scene-label.active, .scene-label.is-hovered, .scene-label:hover { opacity: 1; transform: translateY(-3px); }
+.scene-label.active, .scene-label.is-hovered { opacity: 1; transform: translateY(-3px); pointer-events: auto; }
 .scene-label.is-hovered strong, .scene-label:hover strong { border-color: var(--seal); color: var(--bone); }
-.is-focused .scene-label:not(.active) { opacity: 0.14; pointer-events: none; }
+.is-focused .scene-label:not(.active) { opacity: 0; pointer-events: none; }
 
 .model-tag {
   min-width: 148px; padding: 7px 11px 8px; border-left: 1.5px solid var(--amber);
@@ -371,8 +376,10 @@ svg { width: 18px; fill: none; stroke: currentColor; stroke-width: 1.35; stroke-
 .model-tag.concealed { opacity: 0; }
 .runtime-tag {
   min-width: 204px; padding: 8px 14px; border: 1px solid var(--line); border-top: 1.5px solid var(--amber);
-  background: rgba(251, 249, 244, 0.92); border-radius: 2px; text-align: center; opacity: 0.92;
+  background: rgba(251, 249, 244, 0.92); border-radius: 2px; text-align: center; opacity: 0;
+  transition: opacity 250ms ease;
 }
+.runtime-tag.is-hovered { opacity: 1; }
 .runtime-tag strong { font-size: 12px; letter-spacing: 0.14em; }
 .runtime-tag small { font-family: var(--font-sans); letter-spacing: 0.1em; }
 #app[data-theme='dark'] .model-tag { border-left-color: var(--amber); background: linear-gradient(90deg, rgba(30, 33, 37, 0.94), rgba(30, 33, 37, 0.45)); }
@@ -409,7 +416,7 @@ svg { width: 18px; fill: none; stroke: currentColor; stroke-width: 1.35; stroke-
   font-size: 11.5px; font-weight: 500; letter-spacing: 0.04em; white-space: nowrap; transition: 180ms ease;
 }
 .manual-launch-btn svg { width: 14px; height: 14px; }
-.manual-launch-btn:hover { background: var(--cyan); border-color: var(--cyan); color: #faf8f3; }
+.manual-launch-btn:hover { background: var(--brand); border-color: var(--brand); color: var(--brand-ink); }
 
 .tool-search { display: flex; align-items: center; gap: 9px; width: 256px; padding: 0 0 9px; border-bottom: 1px solid var(--line-strong); color: var(--muted); transition: 180ms ease; }
 .tool-search:focus-within { border-color: var(--bone); color: var(--bone); }
@@ -907,13 +914,13 @@ svg { width: 18px; fill: none; stroke: currentColor; stroke-width: 1.35; stroke-
 
 .intro { width: min(420px, calc(100vw - 48px)); left: clamp(28px, 5vw, 84px); }
 .eyebrow { gap: 8px; margin-bottom: 18px; color: var(--muted); font: 500 11px/1.4 var(--font-sans); letter-spacing: 0; text-transform: none; }
-.eyebrow span { width: 7px; height: 7px; border-radius: 50%; background: var(--cyan); }
+.eyebrow span { width: 7px; height: 7px; border-radius: 50%; background: var(--brand); }
 .intro h1 { font-size: clamp(36px, 3.8vw, 56px); font-weight: 600; line-height: 1.02; letter-spacing: -0.045em; }
 .intro h1 em { color: inherit; font-style: normal; font-weight: 600; }
 .intro > p:not(.eyebrow) { max-width: 380px; margin-top: 18px; font-size: 14px; line-height: 1.65; }
-.primary-button { height: 44px; padding: 0 18px; border-color: var(--cyan); border-radius: var(--radius-control); background: var(--cyan); color: #ffffff; font-weight: 600; letter-spacing: 0; }
+.primary-button { height: 44px; padding: 0 18px; border-color: var(--brand); border-radius: var(--radius-control); background: var(--brand); color: var(--brand-ink); font-weight: 600; letter-spacing: 0; }
 .primary-button span { display: none; }
-.primary-button:hover { border-color: var(--bone); background: var(--bone); color: var(--surface); }
+.primary-button:hover { border-color: var(--brand); background: color-mix(in srgb, var(--brand) 82%, #ffffff); color: var(--brand-ink); }
 
 .detail-panel { width: 440px; padding: 28px; border-radius: var(--radius-panel); }
 .detail-panel::before { display: none; }
